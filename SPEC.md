@@ -42,7 +42,7 @@ The mapping is the easy part. The bot also has to get these right:
 | R3 | Replaying a message creates no duplicates. Save with a conditional update on identifier (system and value) | AT-4, AT-9, AT-10, AT-18 |
 | R4 | An A08 updates the existing records | AT-5, AT-8, AT-35 |
 | R5 | Messages that arrive out of order are handled, and the rule is documented | AT-6, AT-7, AT-34 |
-| R6 | Missing PID-3, an unsupported type, or malformed HL7 returns a clear error and saves nothing | AT-20 to AT-30 |
+| R6 | Missing PID-3, an unsupported type, or malformed HL7 returns a clear error and saves nothing | AT-20 to AT-30, AT-36 |
 | R7 | Every record can be traced to its message (MSH-10, sending app, sending facility) | AT-17 |
 | R8 | Logs hold message IDs and resource IDs only | AT-31, AT-32 |
 | R9 | Tests use `MockClient` and cover the happy path, replay, update, and at least two failure cases | All |
@@ -94,9 +94,9 @@ An error names the field, such as `PID-3 (patient ID) is missing`. It never repe
 
 | Check | Rejects |
 |---|---|
-| Header (MSH) | An unsupported type, an unknown sender, a missing message ID, or a message time we can't use |
-| Patient (PID) | No PID line, no patient ID we can use, or a birth date that is not real |
-| Visit (PV1) | No PV1 line, an unknown patient class, no visit number we can use, a time that is not real, or a discharge before the admit |
+| Header (MSH) | More than one MSH line, an unsupported type, an unknown sender, a missing message ID, or a message time we can't use |
+| Patient (PID) | No PID line or more than one, no patient ID we can use, or a birth date that is not real |
+| Visit (PV1) | No PV1 line or more than one, an unknown patient class, no visit number we can use, a time that is not real, or a discharge before the admit |
 | Insurance (IN1) | No policy number or no insurance company ID. The error says which insurance line |
 
 If the sender is unknown, only the header is checked, because the other checks need the sender's config. Text that is not HL7 never reaches the validator. The bot rejects it in step 1.
@@ -246,6 +246,7 @@ A test file can also have smaller tests with no ID.
 | AT-28 | PID-7, PV1-44, or PV1-45 is not a real date, or PV1-45 is before PV1-44 |
 | AT-29 | IN1-3 or IN1-36 is missing on the second insurance line. The error says line 2 |
 | AT-30 | PID-3 is blank and PV1-2 is an unknown code. The reply lists both problems |
+| AT-36 | Two messages sent as one, or one message with two PID lines or two PV1 lines |
 
 For each one, the reply is `AE` with an error that names the field or says the text is not HL7. No save is attempted, and the server stays empty.
 
@@ -267,7 +268,7 @@ Each step ends with `npm test` and `npm run typecheck` passing.
 | Step | What we build | Done when |
 |---|---|---|
 | 1 | Project setup, `test/setup.ts`, the two samples | A test saves the same patient twice and finds one |
-| 2 | `src/helpers.ts`, `src/partners/`, `src/validator.ts`, and `src/bot.ts` with the reply and the log line | AT-20 to AT-30 |
+| 2 | `src/helpers.ts`, `src/partners/`, `src/validator.ts`, and `src/bot.ts` with the reply and the log line | AT-20 to AT-30, AT-36 |
 | 3 | `src/save.ts` and `src/mappers/patient.ts`, connected in `src/bot.ts` | AT-8, AT-10, AT-13, AT-15, AT-18, AT-33, AT-34 |
 | 4 | `src/mappers/encounter.ts`, connected in `src/bot.ts` | AT-2, AT-7, AT-12, AT-14, AT-16, AT-19, AT-35 |
 | 5 | `src/mappers/coverage.ts`, connected in `src/bot.ts` | AT-1, AT-3, AT-4, AT-5, AT-6, AT-9, AT-11, AT-17 |
