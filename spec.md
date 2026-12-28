@@ -1,6 +1,6 @@
 # Spec: HL7 v2 ADT messages to FHIR
 
-Status: steps 1 to 7 of the build order are done, so the bot is built and every acceptance test passes. `DESIGN.md` is still to come. This file says what we will build and how we will know it works.
+Status: every step of the build order is done. The bot is built, every acceptance test passes, and [DESIGN.md](DESIGN.md) has the plan for adding more clinics. This file says what we build and how we know it works.
 
 ## 1. Goal
 

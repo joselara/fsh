@@ -2,7 +2,7 @@
 
 A Medplum Bot that reads one HL7 v2 message, `ADT^A01` (admit) or `ADT^A08` (update), and saves it as a FHIR `Patient`, `Encounter` (the visit), and `Coverage` (the insurance).
 
-**Status:** the bot and its tests are done. `DESIGN.md` is still to come. [spec.md](spec.md) has the field mapping, the decisions, and the acceptance tests.
+**Status:** the bot and its tests are done. [spec.md](spec.md) has the field mapping, the decisions, and the acceptance tests. [DESIGN.md](DESIGN.md) has the plan for adding more clinics.
 
 ## Run it
 
@@ -74,6 +74,7 @@ What each clinic does differently is in its own file in `src/partners/`.
 **Fields and partners**
 
 - Each clinic has one ID issuer and marks its patient ID with `MR`. A clinic that differs needs a new setting in the partner config.
+- The bot trusts the sender named in the message (MSH-3 and MSH-4). It doesn't check that this clinic's login sent it. We could compare the two, because Medplum tells the bot which login called it.
 - We save only the first name, address, phone, and clinician. We don't save a phone number written as one piece of text in PID-13.1. The mappers could read the rest.
 - We save HL7's `&` sub-parts and special codes, such as `\T\` for `&`, as they are. The field reader could decode them.
 
@@ -88,6 +89,8 @@ What each clinic does differently is in its own file in `src/partners/`.
 1. Run the bot on a real Medplum server.
 2. Add a queue that retries failed messages and handles each patient's messages in order.
 3. Add a time zone setting for each clinic.
+
+[DESIGN.md](DESIGN.md) has the full plan.
 
 ## How I used AI
 
