@@ -12,16 +12,29 @@ export interface SaveResult {
   skipped: boolean; // true if the saved record came from a newer message, so we changed nothing
 }
 
+// True if this visit number is already saved under another patient. The bot asks this before the first save.
+// We compare the clinic's patient ID, not Medplum's, so a patient that staff merged is found by either of its IDs.
+export async function belongsToAnotherPatient(
+  medplum: MedplumClient,
+  visit: Encounter,
+  patient: Patient
+): Promise<boolean> {
+  const savedVisit = await medplum.searchOne('Encounter', identifierSearch(visit));
+  if (!savedVisit?.subject) {
+    return false; // a new visit, or one that staff saved without a patient
+  }
+  const savedPatient = await medplum.readReference(savedVisit.subject);
+  const { system, value } = patient.identifier?.[0] ?? {};
+  return !savedPatient.identifier?.some((id) => id.system === system && id.value === value);
+}
+
 // Saves one record from the message. Updates the record that has the same identifier, or creates it if there is none.
 export async function save(
   medplum: MedplumClient,
   message: Hl7Message,
   record: Patient | Encounter | Coverage
 ): Promise<SaveResult> {
-  // The mappers always set one identifier: the ID, and a system that says who issued it
-  const { system, value } = record.identifier?.[0] ?? {};
-  // In a FHIR search a comma means "or", so without escaping "1,2" would find patient 1
-  const search = new URLSearchParams({ identifier: escapeSearchValue(`${system}|${value}`) });
+  const search = identifierSearch(record);
   if (record.resourceType === 'Coverage') {
     // A family can share a policy number, and a Coverage belongs to one patient. So we match on the patient too.
     search.set('beneficiary', record.beneficiary.reference as string); // "Patient/123", set by the caller
@@ -70,4 +83,12 @@ function sourceUrl(message: Hl7Message): string {
   const parts = [3, 4, 10].map((field) => readField(message.header, field) ?? ''); // MSH-3, MSH-4, and MSH-10
   // Encoding keeps a space or a slash in a value from breaking the URL
   return ['https://example.org/hl7v2', ...parts.map(encodeURIComponent)].join('/');
+}
+
+// The search that finds a record by the clinic's ID
+function identifierSearch(record: Patient | Encounter | Coverage): URLSearchParams {
+  // The mappers always set one identifier: the ID, and a system that says who issued it
+  const { system, value } = record.identifier?.[0] ?? {};
+  // In a FHIR search a comma means "or", so without escaping "1,2" would find patient 1
+  return new URLSearchParams({ identifier: escapeSearchValue(`${system}|${value}`) });
 }

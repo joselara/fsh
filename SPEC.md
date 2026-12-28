@@ -42,7 +42,7 @@ The mapping is the easy part. The bot also has to get these right:
 | R3 | Replaying a message creates no duplicates. Save with a conditional update on identifier (system and value) | AT-4, AT-9, AT-10, AT-18 |
 | R4 | An A08 updates the existing records | AT-5, AT-8, AT-35 |
 | R5 | Messages that arrive out of order are handled, and the rule is documented | AT-6, AT-7, AT-34 |
-| R6 | Missing PID-3, an unsupported type, or malformed HL7 returns a clear error and saves nothing | AT-20 to AT-30 |
+| R6 | Missing PID-3, an unsupported type, malformed HL7, or a visit number that belongs to another patient returns a clear error and saves nothing | AT-20 to AT-30, AT-38 |
 | R7 | Every record can be traced to its message (MSH-10, sending app, sending facility) | AT-17 |
 | R8 | Logs hold message IDs and resource IDs only | AT-31, AT-32 |
 | R9 | Tests use `MockClient` and cover the happy path, replay, update, and at least two failure cases | All |
@@ -53,8 +53,9 @@ The mapping is the easy part. The bot also has to get these right:
 2. **Find the partner** by sending app and facility (MSH-3 and MSH-4).
 3. **Validate the whole message.** `MessageValidator` returns a list of every problem. If the list is not empty, the bot stops here and saves nothing.
 4. **Map.** One mapper per record. The mappers trust that the message is valid, and they save nothing.
-5. **Save in order:** the patient, then the visit, then each insurance line. The visit and insurance point to the saved patient.
-6. **Log one line and reply.**
+5. **Check whose visit it is.** If the visit number is already saved under another patient, the bot stops here and saves nothing.
+6. **Save in order:** the patient, then the visit, then each insurance line. The visit and insurance point to the saved patient.
+7. **Log one line and reply.**
 
 The reply is an HL7 ACK, the standard acknowledgement message. The bot always replies and never throws.
 
@@ -72,14 +73,14 @@ An error names the field, such as `PID-3 (patient ID) is missing`. It never repe
 |---|---|
 | `src/bot.ts` | The function Medplum calls. Runs the steps, logs, and replies |
 | `src/helpers.ts` | Reads one field, date, or time, and picks the patient ID. The validator and the mappers both use it, so they can't disagree. It also removes blanks from a list, for the mappers |
-| `src/validator.ts` | The `MessageValidator` class. All validation is here |
+| `src/validator.ts` | The `MessageValidator` class. All validation is here, except the one check that has to ask the server (D14) |
 | `src/partners/types.ts` | The `PartnerConfig` interface: what we agree with each clinic |
 | `src/partners/demo-clinic.ts` | The demo clinic's values |
 | `src/partners/index.ts` | Lists the partners and finds the one that sent the message |
 | `src/mappers/patient.ts` | Turns PID into a `Patient` |
 | `src/mappers/encounter.ts` | Turns PV1 into an `Encounter` |
 | `src/mappers/coverage.ts` | Turns each IN1 line into a `Coverage` |
-| `src/save.ts` | Checks for a late message, merges, and does the conditional update |
+| `src/save.ts` | Checks if a visit belongs to another patient. Saves a record: checks for a late message, merges, and does the conditional update |
 | `test/bot.test.ts` | Sends whole messages through the bot |
 | `test/save.test.ts` | Tests `src/save.ts` on `MockClient` |
 | `test/patient.test.ts`, `test/encounter.test.ts`, `test/coverage.test.ts` | One test file per mapper |
@@ -187,6 +188,7 @@ The `example.org` addresses are labels. They do not open.
 | D11 | One config file per partner, in TypeScript | A new clinic is a new file, and it does not compile if a required setting is missing | Changing a setting needs a code change and a deploy. The config has only the settings we need today, so a partner that differs in a new way needs a new setting |
 | D12 | Gender codes are optional in a partner's config. Without them, we use HL7's codes. Patient class codes stay required | Most clinics should not have to repeat a standard list. An unknown class rejects the message, so we agree on that list with each clinic | A clinic that uses a standard code in its own way is mapped wrong until someone notices, so we ask during setup |
 | D13 | Each mapper and `src/save.ts` have their own test file. The validator is tested through the bot | A failure points to one file, and small cases are easier to read than whole messages | A test of one file doesn't show that the bot uses it correctly, so AT-1 to AT-7 still send whole messages |
+| D14 | Reject a message if its visit number is already saved under another patient. We look up the saved visit before the first save, and compare the clinic's patient ID | A visit number is unique to one visit, so one of the two messages has the wrong patient, and we can't tell which. HL7 has separate events for moves, such as A44, which moves an account from one patient to another | One more request for a new visit, and two more for an update. The check and the save are separate requests, so two messages at the same moment can still get past it. If the first message had the wrong patient, staff have to fix the visit. If staff delete a patient but not the visit, later messages for that visit get `AR` |
 
 ## 7. Acceptance tests
 
@@ -216,6 +218,7 @@ A test file can also have smaller tests with no ID.
 | AT-11 | An empty server | A01 arrives with `\r` line endings, already parsed by Medplum | `AA`. One of each |
 | AT-34 | Staff created the patient, so it has no message time | A01 arrives | The same patient is updated |
 | AT-35 | A01 is saved | A08 arrives with a discharge time and a blank admit time | The visit is `finished`, and still has its admit time |
+| AT-38 | One of the two samples is saved | The other one arrives with another patient ID | `AE`, `PV1-19 (visit number) belongs to another patient`. The bot only reads, every record is unchanged, and the log says `rejected`. A patient that staff merged is accepted under either ID |
 
 ### Mapping details
 

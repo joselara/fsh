@@ -5,7 +5,7 @@ import { mapCoverages } from './mappers/coverage';
 import { mapEncounter } from './mappers/encounter';
 import { mapPatient } from './mappers/patient';
 import { findPartner } from './partners/index';
-import { save } from './save';
+import { belongsToAnotherPatient, save } from './save';
 import type { SaveResult } from './save';
 import { MessageValidator } from './validator';
 
@@ -36,6 +36,12 @@ export async function handler(medplum: MedplumClient, event: BotEvent<string | H
     const patient = mapPatient(message, partner);
     const visit = mapEncounter(message, partner);
     const coverages = mapCoverages(message, partner); // one for each insurance line, and there can be none
+
+    // The validator can't check this, because only the server knows who has the visit
+    if (await belongsToAnotherPatient(medplum, visit, patient)) {
+      log('rejected', message);
+      return reply(message, 'AE', ['PV1-19 (visit number) belongs to another patient']);
+    }
 
     // The patient goes first, because the visit and the insurance point to it
     const savedPatient = await save(medplum, message, patient);

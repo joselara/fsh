@@ -19,7 +19,7 @@ npm run typecheck
 - Never log patient data or put it in an error. Log message IDs and resource IDs only. An error names the field, not its value.
 - Validate the whole message before the first save. A bad message saves nothing.
 - Save with a conditional update on identifier (system and value), never a plain create.
-- Keep all validation in `src/validator.ts`. Mappers only build records.
+- Keep all validation in `src/validator.ts`. The one exception is `belongsToAnotherPatient` in `src/save.ts`, because it has to ask the server. Mappers only build records.
 - Put partner differences in that partner's file in `src/partners/`, not in the mappers or the validator.
 - Use only synthetic data. Don't edit the two samples in `test/fixtures/`.
 - Name the HL7 field next to where the code reads it, such as `// PID-5, name`.

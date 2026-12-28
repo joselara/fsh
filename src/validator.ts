@@ -14,7 +14,7 @@ export class MessageValidator {
     this.partner = partner;
   }
 
-  // Returns every problem, so the clinic can fix them all at once. An empty list means the message can be saved.
+  // Returns every problem, so the clinic can fix them all at once. An empty list means we found none in the message.
   validate(): string[] {
     // The other checks need the sender's config
     if (!this.partner) {
