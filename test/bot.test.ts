@@ -273,6 +273,109 @@ describe('accepted messages', () => {
   });
 });
 
+describe('a visit number that belongs to another patient', () => {
+  let medplum: MockClient;
+
+  beforeEach(() => {
+    medplum = new MockClient({ seedDefaultData: false }); // starts empty
+  });
+
+  // Returns a copy of the message that names patient 2. Both samples name patient 1, and the same visit.
+  function forPatient2(message: string): string {
+    return setField(message, 'PID', 3, 'FSH-DEMO-PAT-0002^^^FSHDEMO^MR');
+  }
+
+  // Sends a message to a server that has one of each record. Checks that it is rejected and that nothing changes.
+  async function expectRejectedWithoutChanges(message: string, messageId: string): Promise<void> {
+    const before = await expectOneOfEach(medplum);
+    const requests = vi.spyOn(medplum.client, 'mockFetch');
+
+    const reply = await send(medplum, message);
+
+    expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AE');
+    expect(reply.getAllSegments('ERR').map((err) => err.getComponent(8, 1))).toEqual([
+      'PV1-19 (visit number) belongs to another patient',
+    ]);
+    // Two reads, the visit and its patient, and no save
+    expect(requests.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'GET']);
+    expect(await expectOneOfEach(medplum)).toEqual(before); // every field, not only the count
+    expect(console.log).toHaveBeenLastCalledWith(logLine('rejected', [], [], messageId));
+  }
+
+  test('AT-38 an update that names another patient is rejected', async () => {
+    await send(medplum, a01);
+    await expectRejectedWithoutChanges(forPatient2(a08), 'FSH-DEMO-MSG-0002');
+  });
+
+  test('AT-38 a late message that names another patient is rejected, not skipped', async () => {
+    await send(medplum, a08);
+    await expectRejectedWithoutChanges(forPatient2(a01), 'FSH-DEMO-MSG-0001');
+  });
+
+  test('AT-38 the same patient number from another issuer does not count', async () => {
+    await send(medplum, a01);
+    const [patient] = await expectOneOfEach(medplum);
+    const otherId = { system: 'https://example.org/other', value: 'FSH-DEMO-PAT-0002' };
+    await medplum.updateResource({ ...patient, identifier: [...(patient.identifier ?? []), otherId] });
+
+    await expectRejectedWithoutChanges(forPatient2(a08), 'FSH-DEMO-MSG-0002');
+  });
+
+  test('AT-38 a patient that staff merged is found by either ID', async () => {
+    await send(medplum, a01);
+    const before = await expectOneOfEach(medplum);
+    const [patient] = before;
+    const secondId = { system: 'https://example.org/fshdemo/patient-id', value: 'FSH-DEMO-PAT-0002' };
+    await medplum.updateResource({ ...patient, identifier: [...(patient.identifier ?? []), secondId] });
+
+    for (const message of [a08, forPatient2(a08)]) {
+      const reply = await send(medplum, message);
+      expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
+      expect(references(await expectOneOfEach(medplum))).toEqual(references(before));
+    }
+  });
+
+  test('AT-38 a visit that staff saved without a patient is updated', async () => {
+    const identifier = [{ system: 'https://example.org/fshdemo/visit-number', value: 'FSH-DEMO-VISIT-0001' }];
+    await medplum.createResource<Encounter>({
+      resourceType: 'Encounter',
+      identifier,
+      status: 'planned',
+      class: { code: 'IMP' },
+    });
+
+    const reply = await send(medplum, a01);
+
+    expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
+    const [patient, visit] = await expectOneOfEach(medplum);
+    expect(visit.subject).toEqual({ reference: `Patient/${patient.id}` });
+  });
+
+  test('AT-38 a comma in a visit number does not find another visit', async () => {
+    await send(medplum, setField(a01, 'PV1', 19, '1^^^FSHDEMO^VN'));
+
+    // In a FHIR search a comma means "or", so without escaping this would find visit 1
+    const reply = await send(medplum, setField(forPatient2(a01), 'PV1', 19, '1,2^^^FSHDEMO^VN'));
+
+    expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
+    expect(await medplum.searchResources('Encounter')).toHaveLength(2);
+  });
+
+  test('AT-38 the server fails while the bot looks up the visit', async () => {
+    await send(medplum, a01);
+    const before = await expectOneOfEach(medplum);
+    // Repeats the patient's name on purpose. Medplum's errors can do that.
+    vi.spyOn(medplum, 'searchOne').mockRejectedValueOnce(new Error('Could not read Alex Sampleton'));
+
+    const reply = await send(medplum, a08);
+
+    expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AR');
+    expect(reply.toString()).not.toContain('Sampleton');
+    expect(await expectOneOfEach(medplum)).toEqual(before);
+    expect(console.log).toHaveBeenLastCalledWith(logLine('failed', [], [], 'FSH-DEMO-MSG-0002'));
+  });
+});
+
 describe('logs and server failures', () => {
   let medplum: MockClient;
 
