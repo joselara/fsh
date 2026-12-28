@@ -35,7 +35,7 @@ The mapping is the easy part. The bot also has to get these right:
 | ID | Requirement | Acceptance tests |
 |---|---|---|
 | R1 | Accept `ADT^A01` and `ADT^A08`. Reject everything else with a clear error | AT-1, AT-5, AT-11, AT-20 |
-| R2 | Map PID to `Patient`, PV1 to `Encounter`, and IN1 (optional) to `Coverage` | AT-1, AT-2, AT-3, AT-12 to AT-16, AT-19 |
+| R2 | Map PID to `Patient`, PV1 to `Encounter`, and IN1 (optional) to `Coverage` | AT-1, AT-2, AT-3, AT-12 to AT-16, AT-19, AT-33 |
 | R3 | Replaying a message creates no duplicates. Save with a conditional update on identifier (system and value) | AT-4, AT-9, AT-10, AT-18 |
 | R4 | An A08 updates the existing records | AT-5, AT-8 |
 | R5 | Messages that arrive out of order are handled, and the rule is documented | AT-6, AT-7 |
@@ -100,16 +100,16 @@ If the sender is unknown, only the header is checked, because the other checks n
 Each clinic has one file with these values. The mappers and the validator read them from there, so a new clinic does not change either one.
 
 - The sending app and facility (MSH-3 and MSH-4).
-- The label that marks the patient ID we use (PID-3.5), `MR` for the demo clinic.
-- The issuers we accept for patient IDs, visit numbers, and clinician IDs, and the `identifier.system` for each.
-- The `identifier.system` for policy numbers and insurance company IDs.
-- The gender codes (PID-8) and patient class codes (PV1-2) it sends, and what each one becomes in FHIR.
+- The clinic's name as the issuer of its IDs (PID-3.4, PV1-7.9, and PV1-19.4), `FSHDEMO` for the demo clinic.
+- The start of every `identifier.system`, `https://example.org/fshdemo`. We add the kind of ID, such as `/patient-id`.
+- The patient class codes (PV1-2) it sends, and what each one becomes in FHIR.
+- Optional: its own gender codes (PID-8). Without them, the patient mapper uses HL7's codes (D12).
 
 **Possible addition, after the first version works:** an optional time zone name, such as `America/Chicago`. HL7 v2.5 says a time with no zone is the sender's local time, so each clinic can need its own. Until we add it, we read those times as UTC (D9). A name is better than a fixed offset such as `-0600`, because an offset ignores daylight saving.
 
 ## 5. Mapping
 
-The sample column is from `adt_a01.hl7`. The codes and `identifier.system` values are the demo clinic's. A blank optional field is left out of the record. HL7's `""` (two quote marks) counts as blank.
+The sample column is from `adt_a01.hl7`. The patient class codes and `identifier.system` values are the demo clinic's. A blank optional field is left out of the record. HL7's `""` (two quote marks) counts as blank.
 
 ### Header (MSH)
 
@@ -131,8 +131,8 @@ The sample column is from `adt_a01.hl7`. The codes and `identifier.system` value
 | PID-11 | `100 Example Ave^^Testville^IL^60601^USA^H` | `address`, use `home` |
 | PID-13 | `^PRN^PH^^1^202^5550101` | `telecom`, `+1 202 5550101`, use `home` |
 
-- PID-3 can hold several IDs. We use the one marked `MR` (medical record number) from an issuer we know.
-- Gender: M is `male`, F is `female`, O, A, and N are `other`, and U is `unknown`. Any other code is `unknown`.
+- PID-3 can hold several IDs. We use the one marked `MR` (medical record number) from the clinic's own issuer.
+- Gender, by default: M is `male`, F is `female`, O, A, and N are `other`, and U is `unknown`. A clinic's own list replaces this one. A code that is not on the list is `unknown`.
 
 ### Encounter (PV1)
 
@@ -178,11 +178,12 @@ The `example.org` addresses are labels. They do not open.
 | D8 | MSH-7 must have at least hours and minutes | A date alone would count as midnight, so a new message could look late and be skipped | A clinic that sends only a date is rejected |
 | D9 | A time with no time zone is read as UTC for now. A time that has its own offset keeps it | The samples don't say where the clinic is | Times are wrong for a clinic in another zone that sends local time. The time zone setting in section 4 would fix it |
 | D10 | One validator class checks the whole message before any mapping | All the rules are in one place, and the clinic sees every problem at once | The validator and the mappers read some of the same fields. They share the readers in `src/hl7.ts` so they agree |
-| D11 | One config file per partner, in TypeScript | A new clinic is a new file, and it does not compile if a setting is missing | Changing a setting needs a code change and a deploy |
+| D11 | One config file per partner, in TypeScript | A new clinic is a new file, and it does not compile if a required setting is missing | Changing a setting needs a code change and a deploy. The config has only the settings we need today, so a partner that differs in a new way needs a new setting |
+| D12 | Gender codes are optional in a partner's config. Without them, we use HL7's codes. Patient class codes stay required | Most clinics should not have to repeat a standard list. An unknown class rejects the message, so we agree on that list with each clinic | A clinic that uses a standard code in its own way is mapped wrong until someone notices, so we ask during setup |
 
 ## 7. Acceptance tests
 
-Each test sends a message through the whole bot, then checks the reply and what is on the server. "A01" and "A08" are the two sample messages. Any other value is invented for the test.
+Each test sends a message through the whole bot, then checks the reply and what is on the server. "A01" and "A08" are the two sample messages. Any other value is invented for the test. AT-33 is the exception. It calls the patient mapper directly, because the demo clinic uses the default gender codes.
 
 ### Saving
 
@@ -212,6 +213,7 @@ Each test sends a message through the whole bot, then checks the reply and what 
 | AT-17 | Any saved message | Every record has `meta.source` with the app, facility, and message ID, and the message time |
 | AT-18 | Patient `1` is saved, then PID-3 is `1,2` | Two patients. In a FHIR search a comma means "or", so we escape it |
 | AT-19 | The clinician's ID is from an unknown issuer | The name is saved without the ID |
+| AT-33 | The clinic has its own gender list, where `1` is `male`. PID-8 is `1`, then `M` | `male`, then `unknown`, because the clinic's list replaces the default |
 
 ### Rejected messages
 
@@ -246,6 +248,7 @@ These go in the README, with what we would do about them.
 - An A08 with a blank discharge time reopens a finished visit.
 - HL7 uses `""` to mean "remove this value". We keep the saved value.
 - A time with no time zone is read as UTC, even if the clinic is somewhere else. A time zone in the partner config would fix it.
+- Each clinic has one ID issuer and marks its patient ID with `MR`. A clinic that differs needs a new setting in the partner config.
 - `MockClient` does not behave like a real server in every way, and we have not run the bot on one.
 
 ## 9. Build order
@@ -256,7 +259,7 @@ Each step ends with `npm test` and `npm run typecheck` passing.
 |---|---|---|
 | 1 | Project setup, `test/setup.ts`, the two samples | A test saves the same patient twice and finds one |
 | 2 | `src/hl7.ts`, `src/partners/`, `src/validator.ts`, and `src/bot.ts` with the reply and the log line | AT-20 to AT-30 |
-| 3 | `src/save.ts` and `src/mappers/patient.ts` | AT-8, AT-10, AT-13, AT-15, AT-18 |
+| 3 | `src/save.ts` and `src/mappers/patient.ts` | AT-8, AT-10, AT-13, AT-15, AT-18, AT-33 |
 | 4 | `src/mappers/encounter.ts` | AT-2, AT-7, AT-12, AT-14, AT-16, AT-19 |
 | 5 | `src/mappers/coverage.ts` | AT-1, AT-3, AT-4, AT-5, AT-6, AT-9, AT-11, AT-17 |
 | 6 | Server failures and the log tests | AT-31, AT-32 |
