@@ -1,6 +1,6 @@
 # Spec: HL7 v2 ADT messages to FHIR
 
-Status: step 1 of the build order, the project setup, is done. The bot is not built yet. This file says what we will build and how we will know it works.
+Status: steps 1 and 2 of the build order are done. The bot checks a message and rejects a bad one, but it can't save yet. This file says what we will build and how we will know it works.
 
 ## 1. Goal
 
@@ -207,7 +207,7 @@ Each test sends a message through the whole bot, then checks the reply and what 
 |---|---|---|
 | AT-12 | PV1-45 is `20261112150000`, or only the admit date, `20261110` | The visit is `finished`. `period.end` is `2026-11-12T15:00:00.000Z`, or `2026-11-10` |
 | AT-13 | PID-8 is `F`, `A`, `ZZ`, or blank | `female`, `other`, `unknown`, or left out |
-| AT-14 | PV1-2 is `O` or `E` | `AMB` or `EMER` |
+| AT-14 | PV1-2 is `O`, `E`, or a lowercase `o` | `AMB`, `EMER`, or `AMB` |
 | AT-15 | PID-3 holds several IDs | Only the known `MR` number is saved |
 | AT-16 | Every optional field is blank | `AA`. The records have no empty fields |
 | AT-17 | Any saved message | Every record has `meta.source` with the app, facility, and message ID, and the message time |

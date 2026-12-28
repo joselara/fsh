@@ -36,7 +36,8 @@ export class MessageValidator {
     const kind = readField(msh, 9, 1); // MSH-9.1, "ADT"
     const event = readField(msh, 9, 2); // MSH-9.2, "A01"
     if (kind !== 'ADT' || (event !== 'A01' && event !== 'A08')) {
-      problems.push('MSH-9 (message type) must be ADT^A01 or ADT^A08');
+      // No ^ in this text. The reply is HL7 too, so a ^ would split it.
+      problems.push('MSH-9 (message type) must be ADT A01 or ADT A08');
     }
     if (!this.partner) {
       problems.push('MSH-3 and MSH-4 (sending app and facility) are not a sender we know');
