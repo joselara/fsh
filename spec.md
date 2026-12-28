@@ -1,6 +1,6 @@
 # Spec: HL7 v2 ADT messages to FHIR
 
-Status: steps 1 to 4 of the build order are done, and step 5 needs only its acceptance tests and the insurance fields in AT-16. The bot rejects a bad message, and saves the patient, the visit, and the insurance from a good one. This file says what we will build and how we will know it works.
+Status: steps 1 to 5 of the build order are done. The bot rejects a bad message, and saves the patient, the visit, and the insurance from a good one. This file says what we will build and how we will know it works.
 
 ## 1. Goal
 

@@ -1,5 +1,6 @@
-import { Hl7Message } from '@medplum/core';
+import { Hl7Message, validateResource } from '@medplum/core';
 import type { BotEvent } from '@medplum/core';
+import type { Coverage, Encounter, Patient } from '@medplum/fhirtypes';
 import { MockClient } from '@medplum/mock';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { handler } from '../src/bot';
@@ -7,6 +8,9 @@ import { a01, a08, setField } from './messages';
 
 // Sends whole messages through the bot. The IDs, such as AT-20, are in section 7 of spec.md.
 // Any value that is not in the two samples is invented.
+
+// The insurance line in the A01 sample, for the tests that add a second one
+const insuranceLine = a01.split('\n').find((line) => line.startsWith('IN1')) ?? '';
 
 beforeEach(() => {
   // Keeps the bot's log out of the test output, and forgets the lines from the test before
@@ -34,9 +38,23 @@ async function expectRejected(message: string, problems: string[]): Promise<void
   expect(requests).not.toHaveBeenCalled();
 }
 
-// Sends a message to the bot and returns its reply
-async function send(medplum: MockClient, message: string): Promise<Hl7Message> {
-  return Hl7Message.parse(await handler(medplum, { input: message } as BotEvent<string>));
+// Sends a message to the bot, as text or already parsed, and returns its reply
+async function send(medplum: MockClient, message: string | Hl7Message): Promise<Hl7Message> {
+  return Hl7Message.parse(await handler(medplum, { input: message } as BotEvent<string | Hl7Message>));
+}
+
+// Checks that the server has exactly one patient, one visit, and one insurance record, and returns them
+async function expectOneOfEach(medplum: MockClient): Promise<[Patient, Encounter, Coverage]> {
+  const patients = await medplum.searchResources('Patient');
+  const visits = await medplum.searchResources('Encounter');
+  const coverages = await medplum.searchResources('Coverage');
+  expect([patients.length, visits.length, coverages.length]).toEqual([1, 1, 1]);
+  return [patients[0], visits[0], coverages[0]];
+}
+
+// "Patient/123" for each record, with Medplum's ID
+function references(records: (Patient | Encounter | Coverage)[]): string[] {
+  return records.map((record) => `${record.resourceType}/${record.id}`);
 }
 
 // The one line the bot should have logged
@@ -51,6 +69,52 @@ describe('accepted messages', () => {
     medplum = new MockClient({ seedDefaultData: false }); // starts empty
   });
 
+  // The mapper tests check every value. This one checks that the main ones reach the server.
+  test('AT-1 an admit saves one patient, one visit, and one insurance record', async () => {
+    const reply = await send(medplum, a01);
+
+    expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
+    const records = await expectOneOfEach(medplum);
+    const [patient, visit, coverage] = records;
+    expect(patient).toMatchObject({
+      identifier: [{ system: 'https://example.org/fshdemo/patient-id', value: 'FSH-DEMO-PAT-0001' }],
+      name: [{ family: 'Sampleton', given: ['Alex', 'J'] }],
+      birthDate: '1985-05-20',
+      gender: 'unknown',
+      address: [
+        {
+          use: 'home',
+          line: ['100 Example Ave'],
+          city: 'Testville',
+          state: 'IL',
+          postalCode: '60601',
+          country: 'USA',
+        },
+      ],
+      telecom: [{ use: 'home', value: '+1 202 5550101' }],
+    });
+    expect(visit).toMatchObject({
+      identifier: [{ system: 'https://example.org/fshdemo/visit-number', value: 'FSH-DEMO-VISIT-0001' }],
+      status: 'in-progress',
+      class: { code: 'IMP' },
+      subject: { reference: `Patient/${patient.id}` }, // the saved patient
+      period: { start: '2026-11-10T09:00:00.000Z' },
+      location: [{ location: { display: 'DEMOHOSP, NORTH, room 101, bed 1' }, status: 'active' }],
+      participant: [{ individual: { display: 'Morgan Example', identifier: { value: 'DEMO-CLINICIAN-01' } } }],
+    });
+    expect(coverage).toMatchObject({
+      identifier: [{ system: 'https://example.org/fshdemo/policy-number', value: 'FSH-DEMO-POLICY-0001' }],
+      status: 'active',
+      beneficiary: { reference: `Patient/${patient.id}` }, // the saved patient
+      payor: [{ display: 'Example Health Plan', identifier: { value: 'DEMO-PAYER-01' } }],
+      class: [{ value: 'DEMO-PLAN-01' }],
+    });
+    for (const record of records) {
+      validateResource(record); // throws if it is not valid FHIR
+    }
+    expect(console.log).toHaveBeenLastCalledWith(logLine('processed', references(records), []));
+  });
+
   test('AT-2 a message with no insurance saves the patient and the visit', async () => {
     const reply = await send(medplum, removeLine(a01, 'IN1'));
 
@@ -63,6 +127,63 @@ describe('accepted messages', () => {
     expect(reply.getAllSegments('ERR')).toEqual([]);
     const saved = [`Patient/${patients[0].id}`, `Encounter/${visits[0].id}`];
     expect(console.log).toHaveBeenLastCalledWith(logLine('processed', saved, []));
+  });
+
+  test('AT-3 two insurance lines save two insurance records for the same patient', async () => {
+    const secondLine = setField(insuranceLine, 'IN1', 36, 'POLICY-0002');
+
+    const reply = await send(medplum, `${a01}\n${secondLine}`);
+
+    expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
+    const [patient] = await medplum.searchResources('Patient');
+    const [visit] = await medplum.searchResources('Encounter');
+    const coverages = await medplum.searchResources('Coverage');
+    const policyNumbers = coverages.map((coverage) => coverage.identifier?.[0].value);
+    expect(policyNumbers).toEqual(['FSH-DEMO-POLICY-0001', 'POLICY-0002']);
+    const patients = coverages.map((coverage) => coverage.beneficiary.reference);
+    expect(patients).toEqual([`Patient/${patient.id}`, `Patient/${patient.id}`]);
+    const saved = references([patient, visit, ...coverages]);
+    expect(console.log).toHaveBeenLastCalledWith(logLine('processed', saved, []));
+  });
+
+  test('AT-4 a replay saves the same three records again', async () => {
+    await send(medplum, a01);
+    const before = await expectOneOfEach(medplum);
+
+    const reply = await send(medplum, a01);
+
+    expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
+    await expectOneOfEach(medplum);
+    // The same IDs as before, and nothing is skipped
+    expect(console.log).toHaveBeenLastCalledWith(logLine('processed', references(before), []));
+  });
+
+  test('AT-5 an update changes the same three records', async () => {
+    await send(medplum, a01);
+    const before = await expectOneOfEach(medplum);
+
+    const reply = await send(medplum, a08);
+
+    expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
+    const after = await expectOneOfEach(medplum);
+    expect(references(after)).toEqual(references(before));
+    const [patient, visit] = after;
+    expect(patient.address?.[0].line).toEqual(['200 Example Blvd']);
+    expect(patient.telecom?.[0].value).toBe('+1 202 5550102');
+    expect(visit.location?.[0].location.display).toBe('DEMOHOSP, NORTH, room 102, bed 1');
+  });
+
+  test('AT-6 an update that arrives first creates the records, and the late admit changes nothing', async () => {
+    const updateReply = await send(medplum, a08);
+    const before = await expectOneOfEach(medplum);
+
+    const admitReply = await send(medplum, a01);
+
+    expect(updateReply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
+    expect(admitReply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
+    expect(before[0].address?.[0].line).toEqual(['200 Example Blvd']);
+    expect(await expectOneOfEach(medplum)).toEqual(before); // every field, not only the count
+    expect(console.log).toHaveBeenLastCalledWith(logLine('processed', [], references(before)));
   });
 
   test('AT-7 a late message about another visit saves the visit and skips the rest', async () => {
@@ -82,6 +203,37 @@ describe('accepted messages', () => {
     expect(console.log).toHaveBeenLastCalledWith(logLine('processed', [`Encounter/${newVisit?.id}`], skipped));
   });
 
+  test('AT-9 two patients on one policy each keep their own visit and insurance, even after a replay', async () => {
+    const otherPatient = setField(a01, 'PID', 3, 'FSH-DEMO-PAT-0002^^^FSHDEMO^MR');
+    const otherMessage = setField(otherPatient, 'PV1', 19, 'FSH-DEMO-VISIT-0002^^^FSHDEMO^VN');
+
+    for (const message of [a01, otherMessage, a01, otherMessage]) {
+      const reply = await send(medplum, message);
+      expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
+    }
+
+    const patients = await medplum.searchResources('Patient');
+    const visits = await medplum.searchResources('Encounter');
+    const coverages = await medplum.searchResources('Coverage');
+    const patientIds = patients.map((patient) => patient.identifier?.[0].value);
+    expect(patientIds).toEqual(['FSH-DEMO-PAT-0001', 'FSH-DEMO-PAT-0002']);
+    const visitNumbers = visits.map((visit) => visit.identifier?.[0].value);
+    expect(visitNumbers).toEqual(['FSH-DEMO-VISIT-0001', 'FSH-DEMO-VISIT-0002']);
+    // The first visit and insurance point to the first patient, and the second ones to the second patient
+    const patientReferences = references(patients);
+    expect(visits.map((visit) => visit.subject?.reference)).toEqual(patientReferences);
+    expect(coverages.map((coverage) => coverage.beneficiary.reference)).toEqual(patientReferences);
+  });
+
+  test('AT-11 a message that Medplum already parsed, with \\r line endings, is saved', async () => {
+    const parsed = Hl7Message.parse(a01.replaceAll('\n', '\r'));
+
+    const reply = await send(medplum, parsed);
+
+    expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
+    await expectOneOfEach(medplum);
+  });
+
   test('AT-16 blank optional fields are left out of the saved records', async () => {
     let message = a01;
     for (const field of [5, 7, 8, 11, 13]) {
@@ -90,15 +242,33 @@ describe('accepted messages', () => {
     for (const field of [3, 7, 44]) {
       message = setField(message, 'PV1', field, ''); // location, clinician, admit time
     }
+    for (const field of [2, 4]) {
+      message = setField(message, 'IN1', field, ''); // plan ID, insurance company name
+    }
 
     const reply = await send(medplum, message);
 
     expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
-    const [patient] = await medplum.searchResources('Patient');
-    const [visit] = await medplum.searchResources('Encounter');
+    const [patient, visit, coverage] = await expectOneOfEach(medplum);
     const always = ['extension', 'id', 'identifier', 'meta', 'resourceType'];
     expect(Object.keys(patient).sort()).toEqual(always);
     expect(Object.keys(visit).sort()).toEqual(['class', ...always, 'status', 'subject']);
+    expect(Object.keys(coverage).sort()).toEqual(['beneficiary', ...always, 'payor', 'status'].sort()); // no class
+    expect(Object.keys(coverage.payor[0]).sort()).toEqual(['identifier', 'type']); // no display
+  });
+
+  test('AT-17 every record says which message it came from, and when it was sent', async () => {
+    await send(medplum, a01);
+
+    for (const record of await expectOneOfEach(medplum)) {
+      expect(record.meta?.source).toBe('https://example.org/hl7v2/DEMOEHR/DEMOCLINIC/FSH-DEMO-MSG-0001');
+      expect(record.extension).toEqual([
+        {
+          url: 'https://example.org/fhir/StructureDefinition/message-time',
+          valueDateTime: '2026-11-10T09:00:00.000Z',
+        },
+      ]);
+    }
   });
 });
 
@@ -215,9 +385,8 @@ describe('rejected messages', () => {
   });
 
   test('AT-29 the second insurance line has no company ID or no policy number', async () => {
-    const goodLine = a01.split('\n').find((line) => line.startsWith('IN1')) ?? '';
-    const noCompany = `${a01}\n${setField(goodLine, 'IN1', 3, '')}`;
-    const noPolicyNumber = `${a01}\n${setField(goodLine, 'IN1', 36, '')}`;
+    const noCompany = `${a01}\n${setField(insuranceLine, 'IN1', 3, '')}`;
+    const noPolicyNumber = `${a01}\n${setField(insuranceLine, 'IN1', 36, '')}`;
     await expectRejected(noCompany, ['IN1-3 (insurance company ID) is missing on insurance line 2']);
     await expectRejected(noPolicyNumber, ['IN1-36 (policy number) is missing on insurance line 2']);
   });
