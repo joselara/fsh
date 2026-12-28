@@ -1,7 +1,8 @@
 import { Hl7Message } from '@medplum/core';
-import type { Encounter, Patient } from '@medplum/fhirtypes';
+import type { Coverage, Encounter, Patient } from '@medplum/fhirtypes';
 import { MockClient } from '@medplum/mock';
 import { beforeEach, expect, test } from 'vitest';
+import { mapCoverages } from '../src/mappers/coverage';
 import { mapEncounter } from '../src/mappers/encounter';
 import { mapPatient } from '../src/mappers/patient';
 import { demoClinic } from '../src/partners/demo-clinic';
@@ -9,7 +10,7 @@ import { save } from '../src/save';
 import type { SaveResult } from '../src/save';
 import { a01, a08, setField } from './messages';
 
-// Saves patients and visits on Medplum's fake server. The IDs, such as AT-8, are in section 7 of spec.md.
+// Saves patients, visits, and insurance on Medplum's fake server. The IDs, such as AT-8, are in section 7 of spec.md.
 // Any value that is not in the two samples is invented.
 
 const patientIdSystem = 'https://example.org/fshdemo/patient-id';
@@ -32,6 +33,15 @@ async function saveVisit(text: string): Promise<Encounter[]> {
   const message = Hl7Message.parse(text);
   await save(medplum, message, mapEncounter(message, demoClinic));
   return medplum.searchResources('Encounter');
+}
+
+// Maps the insurance in a message, saves it for one patient, and returns every insurance record on the server
+async function saveInsurance(text: string, patient: string): Promise<Coverage[]> {
+  const message = Hl7Message.parse(text);
+  for (const coverage of mapCoverages(message, demoClinic)) {
+    await save(medplum, message, { ...coverage, beneficiary: { reference: patient } });
+  }
+  return medplum.searchResources('Coverage');
 }
 
 // Returns every patient on the server
@@ -182,4 +192,33 @@ test('a visit that never had an admit time can be updated and discharged', async
 
   const [discharged] = await saveVisit(setField(noAdmitTime, 'PV1', 45, '20261112150000'));
   expect(discharged.period).toEqual({ end: '2026-11-12T15:00:00.000Z' });
+});
+
+test('a replay and an update leave one insurance record', async () => {
+  const [first] = await saveInsurance(a01, 'Patient/1');
+  await saveInsurance(a01, 'Patient/1');
+  const coverages = await saveInsurance(setField(a08, 'IN1', 4, 'New Name Health Plan'), 'Patient/1');
+
+  expect(coverages).toHaveLength(1);
+  expect(coverages[0].id).toBe(first.id);
+  expect(coverages[0].beneficiary).toEqual({ reference: 'Patient/1' });
+  expect(coverages[0].payor[0].display).toBe('New Name Health Plan');
+});
+
+test('two patients on one policy number get one insurance record each, even after a replay', async () => {
+  await saveInsurance(a01, 'Patient/1');
+  await saveInsurance(a01, 'Patient/2');
+  await saveInsurance(a01, 'Patient/1');
+  const coverages = await saveInsurance(a01, 'Patient/2');
+
+  const patients = coverages.map((coverage) => coverage.beneficiary.reference);
+  expect(patients.sort()).toEqual(['Patient/1', 'Patient/2']);
+});
+
+test('one patient with two policy numbers has two insurance records', async () => {
+  await saveInsurance(a01, 'Patient/1');
+  const coverages = await saveInsurance(setField(a01, 'IN1', 36, 'POLICY-0002'), 'Patient/1');
+
+  const policyNumbers = coverages.map((coverage) => coverage.identifier?.[0].value);
+  expect(policyNumbers.sort()).toEqual(['FSH-DEMO-POLICY-0001', 'POLICY-0002']);
 });

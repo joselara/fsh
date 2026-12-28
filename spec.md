@@ -265,6 +265,10 @@ We collect these here while we build. In step 7 the list moves to the README, wi
 - A time with no time zone is read as UTC, even if the clinic is somewhere else. A time zone in the partner config would fix it.
 - The check that a discharge is not before the admit ignores time zones. If the two times are sent with different zones, it can be wrong.
 - If a patient has two insurers or two plans with the same policy number, the last one saved replaces the other, even when both are in one message. Making the insurer and plan IDs part of the identifier we match on would keep them apart. An exact repeat of a line is harmless.
+- Insurance that a clinic stops sending stays `active`. A message lists the insurance it has, and we don't treat a missing line as an ended policy.
+- A late message can add an old policy as `active`, if we never saved that policy. There is no saved record to compare its time with.
+- An update with a blank insurance company name (IN1-4) removes the saved name. The ID and the name are in one list, `payor`, and we replace a list as a whole (D6).
+- We don't save who holds the policy (IN1-16 and IN1-17) or the plan dates (IN1-12 and IN1-13). All four are blank in both samples.
 - Each clinic has one ID issuer and marks its patient ID with `MR`. A clinic that differs needs a new setting in the partner config.
 - We save only the first name, address, and phone in PID-5, PID-11, and PID-13, and the first clinician in PV1-7. A phone number written as one piece of text in part 1 of PID-13 is not saved, because we read parts 5 to 7.
 - HL7 can split a part into smaller ones with `&`, and can write a special character as a code, such as `\T\` for `&`. We save both as they are, so a street can read `100 Main St&Main St&100` (invented).

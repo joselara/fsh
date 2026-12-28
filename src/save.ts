@@ -1,6 +1,6 @@
 import { escapeSearchValue } from '@medplum/core';
 import type { Hl7Message, MedplumClient } from '@medplum/core';
-import type { Encounter, Patient, Period } from '@medplum/fhirtypes';
+import type { Coverage, Encounter, Patient, Period } from '@medplum/fhirtypes';
 import { readField, toFhirTime } from './helpers';
 
 // FHIR has no field for the message time, so we store it in an extension, FHIR's way to add one.
@@ -16,12 +16,16 @@ export interface SaveResult {
 export async function save(
   medplum: MedplumClient,
   message: Hl7Message,
-  record: Patient | Encounter
+  record: Patient | Encounter | Coverage
 ): Promise<SaveResult> {
   // The mappers always set one identifier: the ID, and a system that says who issued it
   const { system, value } = record.identifier?.[0] ?? {};
   // In a FHIR search a comma means "or", so without escaping "1,2" would find patient 1
   const search = new URLSearchParams({ identifier: escapeSearchValue(`${system}|${value}`) });
+  if (record.resourceType === 'Coverage') {
+    // A family can share a policy number, and a Coverage belongs to one patient. So we match on the patient too.
+    search.set('beneficiary', record.beneficiary.reference as string); // "Patient/123", set by the caller
+  }
   const saved = await medplum.searchOne(record.resourceType, search);
 
   const messageTime = toFhirTime(readField(message.header, 7) ?? ''); // MSH-7, "2026-11-10T09:00:00.000Z"
@@ -45,7 +49,7 @@ export async function save(
     identifier: saved?.identifier ?? record.identifier, // the saved list has our ID, and maybe others from staff
     meta: { ...saved?.meta, source: sourceUrl(message) },
     extension: [...otherExtensions, { url: MESSAGE_TIME_URL, valueDateTime: messageTime }],
-  } as Patient | Encounter;
+  } as Patient | Encounter | Coverage;
 
   // A conditional update: the server looks for the identifier again, then updates or creates in the same request
   const result = await medplum.upsertResource(merged, search);
