@@ -165,14 +165,50 @@ test('AT-35 a discharge with a blank admit time keeps the saved admit time', asy
   expect(visits[0].period).toEqual({ start: '2026-11-10T09:00:00.000Z', end: '2026-11-12T15:00:00.000Z' });
 });
 
-// A blank discharge time reopens a finished visit, which is bug 3 in the README. It must not keep an end time as well.
-test.each(['20261110090000', ''])('a reopened visit has no end time, with admit time "%s"', async (admitTime) => {
+// The A08 sample has a blank discharge time and a new room, 102
+test.each(['20261110090000', ''])('AT-37 a finished visit stays finished, with admit time "%s"', async (admitTime) => {
   await saveVisit(setField(a01, 'PV1', 45, '20261110150000'));
 
   const visits = await saveVisit(setField(a08, 'PV1', 44, admitTime));
 
-  expect(visits[0].status).toBe('in-progress');
-  expect(visits[0].period).toEqual({ start: '2026-11-10T09:00:00.000Z' });
+  expect(visits).toHaveLength(1);
+  expect(visits[0].status).toBe('finished');
+  expect(visits[0].period).toEqual({ start: '2026-11-10T09:00:00.000Z', end: '2026-11-10T15:00:00.000Z' });
+  expect(visits[0].location).toEqual([
+    { location: { display: 'DEMOHOSP, NORTH, room 102, bed 1' }, status: 'completed' },
+  ]);
+});
+
+test('AT-37 a discharge with a blank location completes the saved room', async () => {
+  await saveVisit(a01);
+  const noLocation = setField(a08, 'PV1', 3, '');
+
+  const visits = await saveVisit(setField(noLocation, 'PV1', 45, '20261112150000'));
+
+  expect(visits[0].status).toBe('finished');
+  expect(visits[0].location).toEqual([
+    { location: { display: 'DEMOHOSP, NORTH, room 101, bed 1' }, status: 'completed' },
+  ]);
+});
+
+test('a discharge with no location, sent or saved, adds no location', async () => {
+  await saveVisit(setField(a01, 'PV1', 3, ''));
+  const noLocation = setField(a08, 'PV1', 3, '');
+
+  const visits = await saveVisit(setField(noLocation, 'PV1', 45, '20261112150000'));
+
+  expect(visits[0].status).toBe('finished');
+  expect(visits[0]).not.toHaveProperty('location');
+});
+
+test('corrected admit and discharge times replace the saved ones on a finished visit', async () => {
+  await saveVisit(setField(a01, 'PV1', 45, '20261110150000'));
+
+  const newAdmitTime = setField(a08, 'PV1', 44, '20261110083000');
+
+  const visits = await saveVisit(setField(newAdmitTime, 'PV1', 45, '20261110160000'));
+
+  expect(visits[0].period).toEqual({ start: '2026-11-10T08:30:00.000Z', end: '2026-11-10T16:00:00.000Z' });
 });
 
 test('a corrected admit time replaces the saved one', async () => {
@@ -180,6 +216,7 @@ test('a corrected admit time replaces the saved one', async () => {
 
   const visits = await saveVisit(setField(a08, 'PV1', 44, '20261110083000'));
 
+  expect(visits[0].status).toBe('in-progress');
   expect(visits[0].period).toEqual({ start: '2026-11-10T08:30:00.000Z' });
 });
 
