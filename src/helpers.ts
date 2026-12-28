@@ -40,3 +40,10 @@ export function findPatientId(pid: Hl7Segment, partner: PartnerConfig): string |
   }
   return undefined;
 }
+
+// Removes the blank values from a list. Only the mappers use it.
+// Returns undefined if nothing is left, because FHIR does not allow an empty list.
+export function removeBlanks(values: (string | undefined)[]): string[] | undefined {
+  const kept = values.filter((value) => value !== undefined);
+  return kept.length > 0 ? kept : undefined;
+}

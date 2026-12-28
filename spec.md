@@ -68,7 +68,7 @@ An error names the field, such as `PID-3 (patient ID) is missing`. It never repe
 | File | What it does |
 |---|---|
 | `src/bot.ts` | The function Medplum calls. Runs the steps, logs, and replies |
-| `src/helpers.ts` | Reads one field, date, or time, and picks the patient ID. The validator and the mappers both use it, so they can't disagree |
+| `src/helpers.ts` | Reads one field, date, or time, and picks the patient ID. The validator and the mappers both use it, so they can't disagree. It also removes blanks from a list, for the mappers |
 | `src/validator.ts` | The `MessageValidator` class. All validation is here |
 | `src/partners/types.ts` | The `PartnerConfig` interface: what we agree with each clinic |
 | `src/partners/demo-clinic.ts` | The demo clinic's values |
@@ -124,7 +124,7 @@ The sample column is from `adt_a01.hl7`. The patient class codes and `identifier
 
 | Field | Sample | FHIR |
 |---|---|---|
-| PID-3 | `FSH-DEMO-PAT-0001^^^FSHDEMO^MR` | `identifier`, system `https://example.org/fshdemo/patient-id` |
+| PID-3 | `FSH-DEMO-PAT-0001^^^FSHDEMO^MR` | `identifier`, system `https://example.org/fshdemo/patient-id`, type `MR` |
 | PID-5 | `Sampleton^Alex^J` | `name`, family `Sampleton`, given `Alex`, `J` |
 | PID-7 | `19850520` | `birthDate`, `1985-05-20` |
 | PID-8 | `U` | `gender`, `unknown` |
@@ -251,6 +251,8 @@ We collect these here while we build. In step 7 the list moves to the README, wi
 - The check that a discharge is not before the admit ignores time zones. If the two times are sent with different zones, it can be wrong.
 - If a patient has two insurers or two plans with the same policy number, the last one saved replaces the other, even when both are in one message. Making the insurer and plan IDs part of the identifier we match on would keep them apart. An exact repeat of a line is harmless.
 - Each clinic has one ID issuer and marks its patient ID with `MR`. A clinic that differs needs a new setting in the partner config.
+- We save only the first name, address, and phone in PID-5, PID-11, and PID-13. A phone number written as one piece of text in part 1 of PID-13 is not saved, because we read parts 5 to 7.
+- HL7 can split a part into smaller ones with `&`, and can write a special character as a code, such as `\T\` for `&`. We save both as they are, so a street can read `100 Main St&Main St&100` (invented).
 - A date needs a year, month, and day. HL7 also allows only a year, or a year and month. We reject those.
 - `MockClient` does not behave like a real server in every way, and we have not run the bot on one.
 
