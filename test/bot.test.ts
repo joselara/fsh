@@ -271,6 +271,19 @@ describe('accepted messages', () => {
       ]);
     }
   });
+
+  test.each([
+    ['20261110090000-0600', '2026-11-10T15:00:00.000Z'],
+    ['20261110090000+0545', '2026-11-10T03:15:00.000Z'],
+    ['20261110090000+1400', '2026-11-09T19:00:00.000Z'], // the most hours we accept
+  ])('a time with a real time zone, %s, is saved in UTC', async (time, utc) => {
+    const reply = await send(medplum, setField(setField(a01, 'MSH', 7, time), 'PV1', 44, time));
+
+    expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
+    const [patient, visit] = await expectOneOfEach(medplum);
+    expect(patient.extension?.[0].valueDateTime).toBe(utc);
+    expect(visit.period?.start).toBe(utc);
+  });
 });
 
 describe('logs and server failures', () => {
@@ -377,6 +390,9 @@ describe('rejected messages', () => {
     '20260230090000', // February 30
     '20261110', // no hours and minutes
     '2026111009', // no minutes
+    '20261110090000+9999', // no time zone is 99 hours from UTC
+    '20261110090000-1500', // the hours go up to 14
+    '20261110090000+0560', // 60 minutes
   ])('AT-25 the message time is "%s"', async (time) => {
     const problem = 'MSH-7 (message time) must be a real date with hours and minutes';
     await expectRejected(setField(a01, 'MSH', 7, time), [problem]);
@@ -407,6 +423,13 @@ describe('rejected messages', () => {
     await expectRejected(setField(a01, 'PID', 7, february30), ['PID-7 (birth date) is not a real date']);
     await expectRejected(setField(a01, 'PV1', 44, february30), ['PV1-44 (admit time) is not a real date']);
     await expectRejected(setField(a01, 'PV1', 45, february30), ['PV1-45 (discharge time) is not a real date']);
+  });
+
+  test('AT-28 a visit time has a time zone that cannot exist', async () => {
+    const badAdmit = setField(a01, 'PV1', 44, '20261110090000+9999');
+    const badDischarge = setField(a01, 'PV1', 45, '20261112150000+9999');
+    await expectRejected(badAdmit, ['PV1-44 (admit time) is not a real date']);
+    await expectRejected(badDischarge, ['PV1-45 (discharge time) is not a real date']);
   });
 
   // The admit time in the sample is 20261110090000

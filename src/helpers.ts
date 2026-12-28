@@ -12,12 +12,13 @@ export function readField(segment: Hl7Segment, field: number, part = 1, repeat =
   return value === '' || value === '""' ? undefined : value;
 }
 
-// Turns an HL7 time into a FHIR one. Returns undefined if it is not a real date.
+// Turns an HL7 time into a FHIR one. Returns undefined if the date or the time zone is not real.
 //   "20261110090000" becomes "2026-11-10T09:00:00.000Z". A time with no time zone is read as UTC.
 //   "20261110" becomes "2026-11-10". It stays a date, because midnight would be a guess.
 export function toFhirTime(value: string): string | undefined {
-  // A date, then optional hours, minutes, and seconds, then an optional fraction and time zone
-  const digits = /^(\d{8}(?:\d\d){0,3})(\.\d{1,4})?([+-]\d{4})?$/.exec(value)?.[1];
+  // A date, then optional hours, minutes, and seconds, then an optional fraction and time zone.
+  // The time zone is + or -, hours from 00 to 14, and minutes from 00 to 59. Medplum would accept +9999.
+  const digits = /^(\d{8}(?:\d\d){0,3})(\.\d{1,4})?([+-](?:0\d|1[0-4])[0-5]\d)?$/.exec(value)?.[1];
   // Medplum doesn't reject a bad date. It turns February 30 into March 2. So we check that the same digits come back.
   if (!digits || !parseHl7DateTime(digits)?.replace(/\D/g, '').startsWith(digits)) {
     return undefined;
