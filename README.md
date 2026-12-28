@@ -2,7 +2,7 @@
 
 A Medplum Bot that reads one HL7 v2 message, `ADT^A01` (admit) or `ADT^A08` (update), and saves it as a FHIR `Patient`, `Encounter` (the visit), and `Coverage` (the insurance).
 
-**Status:** the bot and its tests are done. [spec.md](spec.md) has the field mapping, the decisions, and the acceptance tests. [DESIGN.md](DESIGN.md) has the plan for adding more clinics.
+**Status:** the bot and its tests are done. [SPEC.md](SPEC.md) has the field mapping, the decisions, and the acceptance tests. [DESIGN.md](DESIGN.md) has the plan for adding more clinics.
 
 ## Run it
 

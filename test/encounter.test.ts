@@ -5,7 +5,7 @@ import { mapEncounter } from '../src/mappers/encounter';
 import { demoClinic } from '../src/partners/demo-clinic';
 import { a01, a08, setField } from './messages';
 
-// Calls the visit mapper directly, with no server. The IDs, such as AT-12, are in section 7 of spec.md.
+// Calls the visit mapper directly, with no server. The IDs, such as AT-12, are in section 7 of SPEC.md.
 // Any value that is not in the two samples is invented.
 
 // Maps the A01 sample with one PV1 field changed

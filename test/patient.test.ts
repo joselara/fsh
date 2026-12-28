@@ -6,7 +6,7 @@ import { demoClinic } from '../src/partners/demo-clinic';
 import type { PartnerConfig } from '../src/partners/types';
 import { a01, setField } from './messages';
 
-// Calls the patient mapper directly, with no server. The IDs, such as AT-13, are in section 7 of spec.md.
+// Calls the patient mapper directly, with no server. The IDs, such as AT-13, are in section 7 of SPEC.md.
 // Any value that is not in the sample is invented.
 
 // Maps the A01 sample with one PID field changed

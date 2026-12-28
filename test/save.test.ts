@@ -10,7 +10,7 @@ import { save } from '../src/save';
 import type { SaveResult } from '../src/save';
 import { a01, a08, setField } from './messages';
 
-// Saves patients, visits, and insurance on Medplum's fake server. The IDs, such as AT-8, are in section 7 of spec.md.
+// Saves patients, visits, and insurance on Medplum's fake server. The IDs, such as AT-8, are in section 7 of SPEC.md.
 // Any value that is not in the two samples is invented.
 
 const patientIdSystem = 'https://example.org/fshdemo/patient-id';

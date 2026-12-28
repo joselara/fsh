@@ -2,7 +2,7 @@
 
 A Medplum Bot that reads one HL7 v2 message (`ADT^A01` or `ADT^A08`) and saves it as FHIR R4 resources.
 
-Read the spec first: @spec.md. It has the mapping, the decisions, the acceptance tests, and the build order.
+Read the spec first: @SPEC.md. It has the mapping, the decisions, the acceptance tests, and the build order.
 
 ## Commands
 
@@ -28,4 +28,4 @@ npm run typecheck
 
 - Add or update a test for any change in behavior, with its ID from the spec.
 - Run `npm test` and `npm run typecheck`.
-- If the behavior changed, update `spec.md` in the same change.
+- If the behavior changed, update `SPEC.md` in the same change.

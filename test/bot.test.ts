@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { handler } from '../src/bot';
 import { a01, a08, setField } from './messages';
 
-// Sends whole messages through the bot. The IDs, such as AT-20, are in section 7 of spec.md.
+// Sends whole messages through the bot. The IDs, such as AT-20, are in section 7 of SPEC.md.
 // Any value that is not in the two samples is invented.
 
 // The insurance line in the A01 sample, for the tests that add a second one
