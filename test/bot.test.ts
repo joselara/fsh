@@ -1,32 +1,16 @@
 import { Hl7Message } from '@medplum/core';
 import type { BotEvent } from '@medplum/core';
 import { MockClient } from '@medplum/mock';
-import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { handler } from '../src/bot';
+import { a01, a08, setField } from './messages';
 
-// The acceptance tests from section 7 of spec.md. Each one sends a whole message through the bot.
+// Sends whole messages through the bot. The IDs, such as AT-20, are in section 7 of spec.md.
 // Any value that is not in the two samples is invented.
-
-const a01 = readFileSync('test/fixtures/adt_a01.hl7', 'utf8').trim();
-const a08 = readFileSync('test/fixtures/adt_a08.hl7', 'utf8').trim();
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {}); // keeps the bot's log out of the test output
 });
-
-// Returns a copy of the message with one field changed. setField(a01, 'PID', 3, '') blanks PID-3.
-function setField(message: string, segment: string, field: number, value: string): string {
-  const lines = message.split('\n').map((line) => {
-    const fields = line.split('|');
-    if (fields[0] === segment) {
-      // In MSH the first | is itself MSH-1, so every field is one place earlier
-      fields[segment === 'MSH' ? field - 1 : field] = value;
-    }
-    return fields.join('|');
-  });
-  return lines.join('\n');
-}
 
 // Returns a copy of the message without one of its lines
 function removeLine(message: string, segment: string): string {

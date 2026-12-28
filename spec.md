@@ -38,7 +38,7 @@ The mapping is the easy part. The bot also has to get these right:
 | R2 | Map PID to `Patient`, PV1 to `Encounter`, and IN1 (optional) to `Coverage` | AT-1, AT-2, AT-3, AT-12 to AT-16, AT-19, AT-33 |
 | R3 | Replaying a message creates no duplicates. Save with a conditional update on identifier (system and value) | AT-4, AT-9, AT-10, AT-18 |
 | R4 | An A08 updates the existing records | AT-5, AT-8 |
-| R5 | Messages that arrive out of order are handled, and the rule is documented | AT-6, AT-7 |
+| R5 | Messages that arrive out of order are handled, and the rule is documented | AT-6, AT-7, AT-34 |
 | R6 | Missing PID-3, an unsupported type, or malformed HL7 returns a clear error and saves nothing | AT-20 to AT-30 |
 | R7 | Every record can be traced to its message (MSH-10, sending app, sending facility) | AT-17 |
 | R8 | Logs hold message IDs and resource IDs only | AT-31, AT-32 |
@@ -77,7 +77,10 @@ An error names the field, such as `PID-3 (patient ID) is missing`. It never repe
 | `src/mappers/encounter.ts` | Turns PV1 into an `Encounter` |
 | `src/mappers/coverage.ts` | Turns each IN1 line into a `Coverage` |
 | `src/save.ts` | Checks for a late message, merges, and does the conditional update |
-| `test/bot.test.ts` | The acceptance tests in section 7 |
+| `test/bot.test.ts` | Sends whole messages through the bot |
+| `test/save.test.ts` | Tests `src/save.ts` on `MockClient` |
+| `test/patient.test.ts`, `test/encounter.test.ts`, `test/coverage.test.ts` | One test file per mapper |
+| `test/messages.ts` | Reads the two samples and changes one field at a time, for the tests |
 | `test/smoke.test.ts` | Proves that the test setup can catch duplicates |
 | `test/setup.ts` | Loads the FHIR definitions that `MockClient` needs to search by identifier |
 | `test/fixtures/` | The two sample messages, unchanged |
@@ -168,7 +171,7 @@ The `example.org` addresses are labels. They do not open.
 
 | # | Decision | Why | Cost |
 |---|---|---|---|
-| D1 | An A08 that arrives before its A01 creates the records. When the older A01 arrives, it is skipped. We compare MSH-7 with the time on each saved record. An equal time is saved | We keep the newest data, and replays still work | A late message can't fill in a field that the newer one left blank |
+| D1 | An A08 that arrives before its A01 creates the records. When the older A01 arrives, it is skipped. We compare MSH-7 with the time on each saved record. An equal time is saved, and so is a message for a record that has no message time, such as one that staff created | We keep the newest data, and replays still work | A late message can't fill in a field that the newer one left blank |
 | D2 | Save in order, not in one FHIR transaction | [Medplum's docs](https://www.medplum.com/docs/fhir-datastore/fhir-batch-requests) say hosted Medplum does not support atomic transactions. In order, a visit is never saved without its patient | If the server fails partway, some records are saved until the message is sent again |
 | D3 | Always reply, never throw. `AE` means fix it, and `AR` means send it again | Medplum's Agent, which connects a clinic's network to Medplum, sends the clinic nothing if a bot throws | Medplum counts a rejected message as a successful run, so alerts must watch our log |
 | D4 | Reject a message when we can't identify the patient, visit, or policy | We match on those IDs. A guess could update the wrong patient or create duplicates | An A08 with no visit number is rejected, although HL7 allows it |
@@ -180,10 +183,18 @@ The `example.org` addresses are labels. They do not open.
 | D10 | One validator class checks the whole message before any mapping | All the rules are in one place, and the clinic sees every problem at once | The validator and the mappers read some of the same fields. They share the readers in `src/helpers.ts` so they agree |
 | D11 | One config file per partner, in TypeScript | A new clinic is a new file, and it does not compile if a required setting is missing | Changing a setting needs a code change and a deploy. The config has only the settings we need today, so a partner that differs in a new way needs a new setting |
 | D12 | Gender codes are optional in a partner's config. Without them, we use HL7's codes. Patient class codes stay required | Most clinics should not have to repeat a standard list. An unknown class rejects the message, so we agree on that list with each clinic | A clinic that uses a standard code in its own way is mapped wrong until someone notices, so we ask during setup |
+| D13 | Each mapper and `src/save.ts` have their own test file. The validator is tested through the bot | A failure points to one file, and small cases are easier to read than whole messages | A test of one file doesn't show that the bot uses it correctly, so AT-1 to AT-7 still send whole messages |
 
 ## 7. Acceptance tests
 
-Each test sends a message through the whole bot, then checks the reply and what is on the server. "A01" and "A08" are the two sample messages. Any other value is invented for the test. AT-33 is the exception. It calls the patient mapper directly, because the demo clinic uses the default gender codes.
+"A01" and "A08" are the two sample messages. Any other value is invented for the test.
+
+Most tests send a message through the whole bot, then check the reply and what is on the server. They are in `test/bot.test.ts`. Two groups test one file directly (D13):
+
+- AT-8, AT-10, AT-18, and AT-34 call `save`, and are in `test/save.test.ts`.
+- AT-12 to AT-15, AT-19, and AT-33 call one mapper, and are in that mapper's test file.
+
+A test file can also have smaller tests with no ID.
 
 ### Saving
 
@@ -196,10 +207,11 @@ Each test sends a message through the whole bot, then checks the reply and what 
 | AT-5 | A01 is saved | A08 arrives | `AA`. Still one of each. The address is `200 Example Blvd`, the phone is `+1 202 5550102`, and the room is 102 |
 | AT-6 | An empty server | A08 arrives, then the older A01 | Both `AA`. A08 creates the records. A01 changes nothing, and the log lists all three as skipped |
 | AT-7 | A08 is saved | The older A01 arrives with another visit number | `AA`. The new visit is saved. The patient still has the A08 address |
-| AT-8 | A01 is saved, and staff add a language and another ID to the patient | A08 arrives with a blank address | `AA`. The saved address, the language, and the other ID are still there |
+| AT-8 | A01 is saved, and staff add a language and another ID to the patient | A08 arrives with a blank address | The saved address, the language, and the other ID are still there |
 | AT-9 | A01 is saved | Another patient arrives on the same policy number, and both messages are replayed | Two patients, two visits, two insurance records |
 | AT-10 | A patient has the same number from another issuer | A01 arrives | The other patient is unchanged, and a new one is created |
 | AT-11 | An empty server | A01 arrives with `\r` line endings, already parsed by Medplum | `AA`. One of each |
+| AT-34 | Staff created the patient, so it has no message time | A01 arrives | The same patient is updated |
 
 ### Mapping details
 
@@ -208,7 +220,7 @@ Each test sends a message through the whole bot, then checks the reply and what 
 | AT-12 | PV1-45 is `20261112150000`, or only the admit date, `20261110` | The visit is `finished`. `period.end` is `2026-11-12T15:00:00.000Z`, or `2026-11-10` |
 | AT-13 | PID-8 is `F`, `A`, `ZZ`, or blank | `female`, `other`, `unknown`, or left out |
 | AT-14 | PV1-2 is `O`, `E`, or a lowercase `o` | `AMB`, `EMER`, or `AMB` |
-| AT-15 | PID-3 holds several IDs | Only the known `MR` number is saved |
+| AT-15 | PID-3 holds several IDs | The patient has only the known `MR` number |
 | AT-16 | Every optional field is blank | `AA`. The records have no empty fields |
 | AT-17 | Any saved message | Every record has `meta.source` with the app, facility, and message ID, and the message time |
 | AT-18 | Patient `1` is saved, then PID-3 is `1,2` | Two patients. In a FHIR search a comma means "or", so we escape it |
@@ -244,7 +256,8 @@ For each one, the reply is `AE` with an error that names the field or says the t
 
 We collect these here while we build. In step 7 the list moves to the README, with what we would do about each one, and this section becomes a link to it. That way there is only one list.
 
-- Two messages for a new patient at the same moment can create two patients. A queue that handles each patient's messages in order would fix it.
+- Two messages for a new patient at the same moment can create two patients. After that, every newer message for that patient gets `AR`, because the server can't tell which one to update, until someone merges them. A queue that handles each patient's messages in order would prevent it.
+- We read the saved record, then update it. A change made between those two steps, by staff or by another message, is overwritten. A version check on the update (`If-Match`) would catch it.
 - An A08 with a blank discharge time reopens a finished visit.
 - HL7 uses `""` to mean "remove this value". We keep the saved value.
 - A time with no time zone is read as UTC, even if the clinic is somewhere else. A time zone in the partner config would fix it.
@@ -264,7 +277,7 @@ Each step ends with `npm test` and `npm run typecheck` passing.
 |---|---|---|
 | 1 | Project setup, `test/setup.ts`, the two samples | A test saves the same patient twice and finds one |
 | 2 | `src/helpers.ts`, `src/partners/`, `src/validator.ts`, and `src/bot.ts` with the reply and the log line | AT-20 to AT-30 |
-| 3 | `src/save.ts` and `src/mappers/patient.ts` | AT-8, AT-10, AT-13, AT-15, AT-18, AT-33 |
+| 3 | `src/save.ts` and `src/mappers/patient.ts` | AT-8, AT-10, AT-13, AT-15, AT-18, AT-33, AT-34 |
 | 4 | `src/mappers/encounter.ts` | AT-2, AT-7, AT-12, AT-14, AT-16, AT-19 |
 | 5 | `src/mappers/coverage.ts` | AT-1, AT-3, AT-4, AT-5, AT-6, AT-9, AT-11, AT-17 |
 | 6 | Server failures and the log tests | AT-31, AT-32 |
