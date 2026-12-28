@@ -172,7 +172,7 @@ The `example.org` addresses are labels. They do not open.
 | D2 | Save in order, not in one FHIR transaction | [Medplum's docs](https://www.medplum.com/docs/fhir-datastore/fhir-batch-requests) say hosted Medplum does not support atomic transactions. In order, a visit is never saved without its patient | If the server fails partway, some records are saved until the message is sent again |
 | D3 | Always reply, never throw. `AE` means fix it, and `AR` means send it again | Medplum's Agent, which connects a clinic's network to Medplum, sends the clinic nothing if a bot throws | Medplum counts a rejected message as a successful run, so alerts must watch our log |
 | D4 | Reject a message when we can't identify the patient, visit, or policy | We match on those IDs. A guess could update the wrong patient or create duplicates | An A08 with no visit number is rejected, although HL7 allows it |
-| D5 | Match insurance on policy number and patient | A family can share a policy, and a `Coverage` belongs to one patient | One patient with two insurers that use the same policy number gets one record |
+| D5 | Match insurance on policy number and patient | A family can share a policy, and a `Coverage` belongs to one patient | One patient with two insurers, or two plans, that use the same policy number gets one record |
 | D6 | On an update, the clinic's fields go on top of the saved record. A blank field keeps the saved value | An update replaces the whole record in FHIR. HL7 says blank means "no change" | Lists such as `telecom` are replaced as a whole. The exceptions are `identifier` and `extension` |
 | D7 | Reject a PV1-2 code we don't know | FHIR requires a class, and we would be guessing | The clinic has to wait until we add the code to its config |
 | D8 | MSH-7 must have at least hours and minutes | A date alone would count as midnight, so a new message could look late and be skipped | A clinic that sends only a date is rejected |
@@ -242,12 +242,14 @@ For each one, the reply is `AE` with an error that names the field or says the t
 
 ## 8. Known limits
 
-These go in the README, with what we would do about them.
+We collect these here while we build. In step 7 the list moves to the README, with what we would do about each one, and this section becomes a link to it. That way there is only one list.
 
 - Two messages for a new patient at the same moment can create two patients. A queue that handles each patient's messages in order would fix it.
 - An A08 with a blank discharge time reopens a finished visit.
 - HL7 uses `""` to mean "remove this value". We keep the saved value.
 - A time with no time zone is read as UTC, even if the clinic is somewhere else. A time zone in the partner config would fix it.
+- The check that a discharge is not before the admit ignores time zones. If the two times are sent with different zones, it can be wrong.
+- If a patient has two insurers or two plans with the same policy number, the last one saved replaces the other, even when both are in one message. Making the insurer and plan IDs part of the identifier we match on would keep them apart. An exact repeat of a line is harmless.
 - Each clinic has one ID issuer and marks its patient ID with `MR`. A clinic that differs needs a new setting in the partner config.
 - A date needs a year, month, and day. HL7 also allows only a year, or a year and month. We reject those.
 - `MockClient` does not behave like a real server in every way, and we have not run the bot on one.
@@ -264,7 +266,7 @@ Each step ends with `npm test` and `npm run typecheck` passing.
 | 4 | `src/mappers/encounter.ts` | AT-2, AT-7, AT-12, AT-14, AT-16, AT-19 |
 | 5 | `src/mappers/coverage.ts` | AT-1, AT-3, AT-4, AT-5, AT-6, AT-9, AT-11, AT-17 |
 | 6 | Server failures and the log tests | AT-31, AT-32 |
-| 7 | Finish `README.md`, which starts with only the run steps | Someone can run the project by following it, and it has everything section 10 lists |
+| 7 | Finish `README.md`, which starts with only the run steps, and move the known limits from section 8 into it | Someone can run the project by following it, and it has everything section 10 lists |
 | 8 | `DESIGN.md` | It covers every point below in two pages or less |
 
 **`DESIGN.md` covers:** architecture, mapping strategy for more partners, security, delivery plan with the top 3 risks, one decision record (D2), and the disagreement about storing raw messages.
