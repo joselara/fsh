@@ -1,6 +1,7 @@
 import { Hl7Message } from '@medplum/core';
 import type { BotEvent, MedplumClient } from '@medplum/core';
 import { readField } from './helpers';
+import { mapCoverages } from './mappers/coverage';
 import { mapEncounter } from './mappers/encounter';
 import { mapPatient } from './mappers/patient';
 import { findPartner } from './partners/index';
@@ -32,14 +33,18 @@ export async function handler(medplum: MedplumClient, event: BotEvent<string | H
   const results: SaveResult[] = []; // outside the try, so a failure still logs what was saved before it
   try {
     // Map everything before the first save, so a mistake in a mapper saves nothing.
-    // Not built yet: the insurance. Until then, AA does not cover it.
     const patient = mapPatient(message, partner);
     const visit = mapEncounter(message, partner);
+    const coverages = mapCoverages(message, partner); // one for each insurance line, and there can be none
 
-    // The patient goes first, because the visit points to it
+    // The patient goes first, because the visit and the insurance point to it
     const savedPatient = await save(medplum, message, patient);
     results.push(savedPatient);
     results.push(await save(medplum, message, { ...visit, subject: { reference: savedPatient.reference } }));
+    for (const coverage of coverages) {
+      const beneficiary = { reference: savedPatient.reference }; // the patient this insurance covers
+      results.push(await save(medplum, message, { ...coverage, beneficiary }));
+    }
 
     log('processed', message, results);
     return reply(message, 'AA');
@@ -52,7 +57,7 @@ export async function handler(medplum: MedplumClient, event: BotEvent<string | H
 
 // The only place that writes to the log. IDs only, never patient data or the text of an error.
 // For example:
-//   {"outcome":"processed","messageId":"FSH-DEMO-MSG-0001","saved":["Patient/123","Encounter/456"],"skipped":[]}
+//   {"outcome":"processed","messageId":"FSH-DEMO-MSG-0001","saved":["Patient/1","Encounter/2","Coverage/3"],"skipped":[]}
 function log(outcome: 'processed' | 'rejected' | 'failed', message: Hl7Message, results: SaveResult[] = []): void {
   const messageId = readField(message.header, 10); // MSH-10
   const saved = results.filter((result) => !result.skipped).map((result) => result.reference);

@@ -44,7 +44,6 @@ function logLine(outcome: string, saved: string[], skipped: string[]): string {
   return JSON.stringify({ outcome, messageId: 'FSH-DEMO-MSG-0001', saved, skipped });
 }
 
-// The insurance is not built yet, so these check only the patient and the visit
 describe('accepted messages', () => {
   let medplum: MockClient;
 
@@ -66,7 +65,7 @@ describe('accepted messages', () => {
     expect(console.log).toHaveBeenLastCalledWith(logLine('processed', saved, []));
   });
 
-  test('AT-7 a late message about another visit saves the visit and skips the patient', async () => {
+  test('AT-7 a late message about another visit saves the visit and skips the rest', async () => {
     await send(medplum, a08);
 
     const reply = await send(medplum, setField(a01, 'PV1', 19, 'FSH-DEMO-VISIT-0002^^^FSHDEMO^VN'));
@@ -78,9 +77,9 @@ describe('accepted messages', () => {
     expect(visits).toHaveLength(2);
     const newVisit = visits.find((visit) => visit.identifier?.[0].value === 'FSH-DEMO-VISIT-0002');
     expect(newVisit?.subject).toEqual({ reference: `Patient/${patient.id}` });
-    expect(console.log).toHaveBeenLastCalledWith(
-      logLine('processed', [`Encounter/${newVisit?.id}`], [`Patient/${patient.id}`])
-    );
+    const [coverage] = await medplum.searchResources('Coverage');
+    const skipped = [`Patient/${patient.id}`, `Coverage/${coverage.id}`];
+    expect(console.log).toHaveBeenLastCalledWith(logLine('processed', [`Encounter/${newVisit?.id}`], skipped));
   });
 
   test('AT-16 blank optional fields are left out of the saved records', async () => {

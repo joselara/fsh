@@ -1,6 +1,6 @@
 # Spec: HL7 v2 ADT messages to FHIR
 
-Status: steps 1 to 4 of the build order are done. The bot rejects a bad message, and saves the patient and the visit from a good one. It does not save the insurance yet, so for now `AA` does not cover it. This file says what we will build and how we will know it works.
+Status: steps 1 to 4 of the build order are done, and step 5 needs only its acceptance tests and the insurance fields in AT-16. The bot rejects a bad message, and saves the patient, the visit, and the insurance from a good one. This file says what we will build and how we will know it works.
 
 ## 1. Goal
 
@@ -286,7 +286,7 @@ Each step ends with `npm test` and `npm run typecheck` passing.
 | 2 | `src/helpers.ts`, `src/partners/`, `src/validator.ts`, and `src/bot.ts` with the reply and the log line | AT-20 to AT-30 |
 | 3 | `src/save.ts` and `src/mappers/patient.ts`, connected in `src/bot.ts` | AT-8, AT-10, AT-13, AT-15, AT-18, AT-33, AT-34 |
 | 4 | `src/mappers/encounter.ts`, connected in `src/bot.ts` | AT-2, AT-7, AT-12, AT-14, AT-16, AT-19, AT-35 |
-| 5 | `src/mappers/coverage.ts` | AT-1, AT-3, AT-4, AT-5, AT-6, AT-9, AT-11, AT-17 |
+| 5 | `src/mappers/coverage.ts`, connected in `src/bot.ts` | AT-1, AT-3, AT-4, AT-5, AT-6, AT-9, AT-11, AT-17 |
 | 6 | Server failures and the log tests | AT-31, AT-32 |
 | 7 | Finish `README.md`, which starts with only the run steps, and move the known limits from section 8 into it | Someone can run the project by following it, and it has everything section 10 lists |
 | 8 | `DESIGN.md` | It covers every point below in two pages or less |
