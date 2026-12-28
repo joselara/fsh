@@ -1,6 +1,6 @@
 # Spec: HL7 v2 ADT messages to FHIR
 
-Status: steps 1 and 2 of the build order are done. The bot checks a message and rejects a bad one, but it can't save yet. This file says what we will build and how we will know it works.
+Status: steps 1 to 3 of the build order are done. The bot rejects a bad message and saves the patient from a good one. It does not save the visit or the insurance yet, so for now `AA` means only that the patient was accepted. This file says what we will build and how we will know it works.
 
 ## 1. Goal
 
@@ -267,6 +267,7 @@ We collect these here while we build. In step 7 the list moves to the README, wi
 - We save only the first name, address, and phone in PID-5, PID-11, and PID-13. A phone number written as one piece of text in part 1 of PID-13 is not saved, because we read parts 5 to 7.
 - HL7 can split a part into smaller ones with `&`, and can write a special character as a code, such as `\T\` for `&`. We save both as they are, so a street can read `100 Main St&Main St&100` (invented).
 - A date needs a year, month, and day. HL7 also allows only a year, or a year and month. We reject those.
+- When a save fails, our log says which message failed but not why, because Medplum's error text can repeat patient data.
 - `MockClient` does not behave like a real server in every way, and we have not run the bot on one.
 
 ## 9. Build order
@@ -277,7 +278,7 @@ Each step ends with `npm test` and `npm run typecheck` passing.
 |---|---|---|
 | 1 | Project setup, `test/setup.ts`, the two samples | A test saves the same patient twice and finds one |
 | 2 | `src/helpers.ts`, `src/partners/`, `src/validator.ts`, and `src/bot.ts` with the reply and the log line | AT-20 to AT-30 |
-| 3 | `src/save.ts` and `src/mappers/patient.ts` | AT-8, AT-10, AT-13, AT-15, AT-18, AT-33, AT-34 |
+| 3 | `src/save.ts` and `src/mappers/patient.ts`, connected in `src/bot.ts` | AT-8, AT-10, AT-13, AT-15, AT-18, AT-33, AT-34 |
 | 4 | `src/mappers/encounter.ts` | AT-2, AT-7, AT-12, AT-14, AT-16, AT-19 |
 | 5 | `src/mappers/coverage.ts` | AT-1, AT-3, AT-4, AT-5, AT-6, AT-9, AT-11, AT-17 |
 | 6 | Server failures and the log tests | AT-31, AT-32 |

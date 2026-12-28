@@ -1,7 +1,10 @@
 import { Hl7Message } from '@medplum/core';
 import type { BotEvent, MedplumClient } from '@medplum/core';
 import { readField } from './helpers';
+import { mapPatient } from './mappers/patient';
 import { findPartner } from './partners/index';
+import { save } from './save';
+import type { SaveResult } from './save';
 import { MessageValidator } from './validator';
 
 // The function Medplum calls for each message. It always replies and never throws, because Medplum's Agent, which
@@ -19,27 +22,40 @@ export async function handler(medplum: MedplumClient, event: BotEvent<string | H
   const message = Hl7Message.parse(text);
   const partner = findPartner(readField(message.header, 3), readField(message.header, 4)); // MSH-3 and MSH-4
   const problems = new MessageValidator(message, partner).validate();
-  if (problems.length > 0) {
+  // An unknown partner is already one of the problems. Checking it here tells TypeScript that we have one below.
+  if (!partner || problems.length > 0) {
     log('rejected', message);
     return reply(message, 'AE', problems);
   }
 
-  // Not built yet: the mappers and the save go here. Until then, a good message is not accepted.
-  log('failed', message);
-  return reply(message, 'AR', ['Saving is not built yet']);
+  try {
+    // Not built yet: the visit and the insurance. Until then, AA means only that the patient was accepted.
+    const results = [await save(medplum, message, mapPatient(message, partner))];
+    log('processed', message, results);
+    return reply(message, 'AA');
+  } catch {
+    // We don't log the error or send it to the clinic, because Medplum's errors can repeat patient data
+    log('failed', message);
+    return reply(message, 'AR', ['The message could not be saved. Send it again']);
+  }
 }
 
 // The only place that writes to the log. IDs only, never patient data or the text of an error.
-function log(outcome: 'rejected' | 'failed', message: Hl7Message): void {
-  console.log(JSON.stringify({ outcome, messageId: readField(message.header, 10) })); // MSH-10
+// For example: {"outcome":"processed","messageId":"FSH-DEMO-MSG-0001","saved":["Patient/123"],"skipped":[]}
+function log(outcome: 'processed' | 'rejected' | 'failed', message: Hl7Message, results: SaveResult[] = []): void {
+  const messageId = readField(message.header, 10); // MSH-10
+  const saved = results.filter((result) => !result.skipped).map((result) => result.reference);
+  const skipped = results.filter((result) => result.skipped).map((result) => result.reference);
+  console.log(JSON.stringify({ outcome, messageId, saved, skipped }));
 }
 
 // Builds HL7's standard reply, an ACK (acknowledgement). For example:
 //   MSH|^~\&|FSH|FSH|DEMOEHR|DEMOCLINIC|...
 //   MSA|AE|FSH-DEMO-MSG-0001|Application Error
 //   ERR|||207|E||||PID-3 (patient ID) is missing
-// AE: the message has a problem, so fix it. AR: we could not save it, so send the same message again.
-function reply(message: Hl7Message, ackCode: 'AE' | 'AR', problems: string[]): string {
+// AA: accepted, with no ERR lines. AE: the message has a problem, so fix it.
+// AR: we could not save it, so send the same message again.
+function reply(message: Hl7Message, ackCode: 'AA' | 'AE' | 'AR', problems: string[] = []): string {
   // Medplum builds the first two lines. We add one ERR line for each problem.
   const ack = message.buildAck({ ackCode }).toString();
   // ERR-3 is the code (207 is HL7's general error), ERR-4 is the severity (E, error), and ERR-8 is the text

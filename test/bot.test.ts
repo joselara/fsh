@@ -9,7 +9,8 @@ import { a01, a08, setField } from './messages';
 // Any value that is not in the two samples is invented.
 
 beforeEach(() => {
-  vi.spyOn(console, 'log').mockImplementation(() => {}); // keeps the bot's log out of the test output
+  // Keeps the bot's log out of the test output, and forgets the lines from the test before
+  vi.spyOn(console, 'log').mockReset();
 });
 
 // Returns a copy of the message without one of its lines
@@ -18,7 +19,8 @@ function removeLine(message: string, segment: string): string {
   return lines.join('\n');
 }
 
-// Sends a bad message to the bot. Checks that the reply is AE with exactly these problems, and that nothing is saved.
+// Sends a bad message to the bot. Checks that the reply is AE with exactly these problems, that the log says it was
+// rejected, and that nothing is saved.
 async function expectRejected(message: string, problems: string[]): Promise<void> {
   const medplum = new MockClient({ seedDefaultData: false }); // starts empty
   const requests = vi.spyOn(medplum.client, 'mockFetch'); // every request to the fake server goes through this
@@ -27,9 +29,61 @@ async function expectRejected(message: string, problems: string[]): Promise<void
 
   expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AE');
   expect(reply.getAllSegments('ERR').map((err) => err.getComponent(8, 1))).toEqual(problems);
+  expect(console.log).toHaveBeenLastCalledWith(expect.stringContaining('"outcome":"rejected"'));
   // The bot sent no request at all, so the server is still empty
   expect(requests).not.toHaveBeenCalled();
 }
+
+// The visit and the insurance are not built yet, so these check only the patient
+describe('accepted messages', () => {
+  test('a good message saves the patient, logs its ID, and replies AA', async () => {
+    const medplum = new MockClient({ seedDefaultData: false }); // starts empty
+
+    const reply = Hl7Message.parse(await handler(medplum, { input: a01 } as BotEvent<string>));
+
+    const patients = await medplum.searchResources('Patient');
+    expect(patients).toHaveLength(1);
+    expect(patients[0].name?.[0].family).toBe('Sampleton');
+    expect(reply.getSegment('MSA')?.toString()).toBe('MSA|AA|FSH-DEMO-MSG-0001|OK');
+    expect(reply.getAllSegments('ERR')).toEqual([]);
+    expect(console.log).toHaveBeenLastCalledWith(
+      `{"outcome":"processed","messageId":"FSH-DEMO-MSG-0001","saved":["Patient/${patients[0].id}"],"skipped":[]}`
+    );
+  });
+
+  test('a late message is accepted, and the log says the patient was skipped', async () => {
+    const medplum = new MockClient({ seedDefaultData: false });
+    await handler(medplum, { input: a08 } as BotEvent<string>);
+
+    const reply = Hl7Message.parse(await handler(medplum, { input: a01 } as BotEvent<string>));
+
+    const patients = await medplum.searchResources('Patient');
+    expect(patients[0].address?.[0].line).toEqual(['200 Example Blvd']); // still the A08 address
+    expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
+    expect(console.log).toHaveBeenLastCalledWith(
+      `{"outcome":"processed","messageId":"FSH-DEMO-MSG-0001","saved":[],"skipped":["Patient/${patients[0].id}"]}`
+    );
+  });
+});
+
+describe('server failures', () => {
+  test('the reply is AR, and the error text is not in the reply or the log', async () => {
+    const medplum = new MockClient({ seedDefaultData: false });
+    vi.spyOn(medplum, 'upsertResource').mockRejectedValue(new Error('Could not save Alex Sampleton'));
+
+    const reply = Hl7Message.parse(await handler(medplum, { input: a01 } as BotEvent<string>));
+
+    expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AR');
+    expect(reply.getAllSegments('ERR').map((err) => err.getComponent(8, 1))).toEqual([
+      'The message could not be saved. Send it again',
+    ]);
+    expect(reply.toString()).not.toContain('Sampleton');
+    expect(console.log).toHaveBeenCalledTimes(1); // no second line with the error in it
+    expect(console.log).toHaveBeenLastCalledWith(
+      '{"outcome":"failed","messageId":"FSH-DEMO-MSG-0001","saved":[],"skipped":[]}'
+    );
+  });
+});
 
 describe('rejected messages', () => {
   test.each(['ADT^A03', 'ORU^A01', ''])('AT-20 the type is "%s"', async (type) => {
