@@ -1,6 +1,6 @@
 # Spec: HL7 v2 ADT messages to FHIR
 
-Status: draft. Nothing is built yet. This file says what we will build and how we will know it works.
+Status: step 1 of the build order, the project setup, is done. The bot is not built yet. This file says what we will build and how we will know it works.
 
 ## 1. Goal
 
@@ -78,6 +78,7 @@ An error names the field, such as `PID-3 (patient ID) is missing`. It never repe
 | `src/mappers/coverage.ts` | Turns each IN1 line into a `Coverage` |
 | `src/save.ts` | Checks for a late message, merges, and does the conditional update |
 | `test/bot.test.ts` | The acceptance tests in section 7 |
+| `test/smoke.test.ts` | Proves that the test setup can catch duplicates |
 | `test/setup.ts` | Loads the FHIR definitions that `MockClient` needs to search by identifier |
 | `test/fixtures/` | The two sample messages, unchanged |
 
@@ -259,7 +260,7 @@ Each step ends with `npm test` and `npm run typecheck` passing.
 | 4 | `src/mappers/encounter.ts` | AT-2, AT-7, AT-12, AT-14, AT-16, AT-19 |
 | 5 | `src/mappers/coverage.ts` | AT-1, AT-3, AT-4, AT-5, AT-6, AT-9, AT-11, AT-17 |
 | 6 | Server failures and the log tests | AT-31, AT-32 |
-| 7 | `README.md` | Someone can run the project by following it |
+| 7 | Finish `README.md`, which starts with only the run steps | Someone can run the project by following it, and it has everything section 10 lists |
 | 8 | `DESIGN.md` | It covers every point below in two pages or less |
 
 **`DESIGN.md` covers:** architecture, mapping strategy for more partners, security, delivery plan with the top 3 risks, one decision record (D2), and the disagreement about storing raw messages.
@@ -270,5 +271,5 @@ Each step ends with `npm test` and `npm run typecheck` passing.
 - [ ] The project installs and runs from a clean copy, following only the README.
 - [ ] The README has run steps, assumptions, known limits, what we would do with more time, and how AI was used.
 - [ ] `DESIGN.md` is two pages or less.
-- [ ] The README, `DESIGN.md`, this spec, and the comments agree with the code.
+- [ ] The README, `DESIGN.md`, `CLAUDE.md`, this spec, and the comments agree with the code.
 - [ ] Only synthetic data is in the repo.
