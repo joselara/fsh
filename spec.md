@@ -142,9 +142,9 @@ The sample column is from `adt_a01.hl7`. The patient class codes and `identifier
 | Field | Sample | FHIR |
 |---|---|---|
 | PV1-2 | `I` | `class`, `IMP`. O is `AMB` and E is `EMER` |
-| PV1-3 | `NORTH^101^1^DEMOHOSP` | `location`, `DEMOHOSP, NORTH, room 101, bed 1` |
+| PV1-3 | `NORTH^101^1^DEMOHOSP` | `location`, `DEMOHOSP, NORTH, room 101, bed 1`. Its status is `active`, or `completed` after a discharge |
 | PV1-7 | `DEMO-CLINICIAN-01^Example^Morgan^^^^^^FSHDEMO` | `participant`, the attending clinician, by name (`Morgan Example`) and ID, system `https://example.org/fshdemo/clinician-id` |
-| PV1-19 | `FSH-DEMO-VISIT-0001^^^FSHDEMO^VN` | `identifier`, system `https://example.org/fshdemo/visit-number` |
+| PV1-19 | `FSH-DEMO-VISIT-0001^^^FSHDEMO^VN` | `identifier`, system `https://example.org/fshdemo/visit-number`, type `VN` |
 | PV1-44 | `20261110090000` | `period.start` |
 | PV1-45 | blank | `period.end`. If present, `status` is `finished`. If blank, `in-progress` |
 
@@ -259,12 +259,13 @@ We collect these here while we build. In step 7 the list moves to the README, wi
 - Two messages for a new patient at the same moment can create two patients. After that, every newer message for that patient gets `AR`, because the server can't tell which one to update, until someone merges them. A queue that handles each patient's messages in order would prevent it.
 - We read the saved record, then update it. A change made between those two steps, by staff or by another message, is overwritten. A version check on the update (`If-Match`) would catch it.
 - An A08 with a blank discharge time reopens a finished visit.
+- An A08 with a discharge time and a blank admit time removes the saved admit time. Both are in one FHIR field, `period`, and an update replaces the whole field.
 - HL7 uses `""` to mean "remove this value". We keep the saved value.
 - A time with no time zone is read as UTC, even if the clinic is somewhere else. A time zone in the partner config would fix it.
 - The check that a discharge is not before the admit ignores time zones. If the two times are sent with different zones, it can be wrong.
 - If a patient has two insurers or two plans with the same policy number, the last one saved replaces the other, even when both are in one message. Making the insurer and plan IDs part of the identifier we match on would keep them apart. An exact repeat of a line is harmless.
 - Each clinic has one ID issuer and marks its patient ID with `MR`. A clinic that differs needs a new setting in the partner config.
-- We save only the first name, address, and phone in PID-5, PID-11, and PID-13. A phone number written as one piece of text in part 1 of PID-13 is not saved, because we read parts 5 to 7.
+- We save only the first name, address, and phone in PID-5, PID-11, and PID-13, and the first clinician in PV1-7. A phone number written as one piece of text in part 1 of PID-13 is not saved, because we read parts 5 to 7.
 - HL7 can split a part into smaller ones with `&`, and can write a special character as a code, such as `\T\` for `&`. We save both as they are, so a street can read `100 Main St&Main St&100` (invented).
 - A date needs a year, month, and day. HL7 also allows only a year, or a year and month. We reject those.
 - When a save fails, our log says which message failed but not why, because Medplum's error text can repeat patient data.
