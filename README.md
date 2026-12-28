@@ -44,7 +44,15 @@ What each clinic does differently is in its own file in `src/partners/`.
 
 ## Known bugs
 
-We confirmed these after the build, by sending more messages through the bot. None is fixed in this version. In each one, the bot saves something wrong or skips an update, and still replies `AA` (accepted).
+I confirmed these after the build, by sending more messages through the bot. In each one, the bot saves something wrong or skips an update, and still replies `AA` (accepted).
+
+I opened a separate pull request for each fix, with tests. I left them unmerged on purpose, so the code on `main` stays as I submitted it:
+
+- Bug 1: [Reject a visit number that belongs to another patient](https://github.com/joselara/fsh/pull/4)
+- Bug 2: [Reject a message with more than one header, patient, or visit](https://github.com/joselara/fsh/pull/1)
+- Bugs 3 and 4: [Keep a finished visit finished when the discharge time is blank](https://github.com/joselara/fsh/pull/3)
+- Bug 5: [Reject a time zone offset that cannot exist](https://github.com/joselara/fsh/pull/2)
+- Bug 6 has no fix yet.
 
 | # | What is wrong | Why |
 |---|---|---|
