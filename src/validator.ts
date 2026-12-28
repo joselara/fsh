@@ -33,6 +33,11 @@ export class MessageValidator {
     const problems: string[] = [];
     const msh = this.message.header;
 
+    // Two messages sent as one could save the second patient's insurance under the first patient
+    if (this.message.getAllSegments('MSH').length > 1) {
+      problems.push('MSH (header line) appears more than once. Send one message at a time');
+    }
+
     const kind = readField(msh, 9, 1); // MSH-9.1, "ADT"
     const event = readField(msh, 9, 2); // MSH-9.2, "A01"
     if (kind !== 'ADT' || (event !== 'A01' && event !== 'A08')) {
@@ -62,6 +67,9 @@ export class MessageValidator {
     }
 
     const problems: string[] = [];
+    if (this.message.getAllSegments('PID').length > 1) {
+      problems.push('PID (patient line) appears more than once');
+    }
     if (!readField(pid, 3)) {
       problems.push('PID-3 (patient ID) is missing');
     } else if (!findPatientId(pid, partner)) {
@@ -83,6 +91,9 @@ export class MessageValidator {
     }
 
     const problems: string[] = [];
+    if (this.message.getAllSegments('PV1').length > 1) {
+      problems.push('PV1 (visit line) appears more than once');
+    }
     const visitClass = readField(pv1, 2)?.toUpperCase(); // PV1-2, "I"
     if (!visitClass || !partner.visitClasses.has(visitClass)) {
       problems.push('PV1-2 (patient class) is missing or not a code we know');

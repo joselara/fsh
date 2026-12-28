@@ -429,4 +429,20 @@ describe('rejected messages', () => {
       'PV1-2 (patient class) is missing or not a code we know',
     ]);
   });
+
+  test('AT-36 two messages are sent as one', async () => {
+    await expectRejected(`${a01}\n${a08}`, [
+      'MSH (header line) appears more than once. Send one message at a time',
+      'PID (patient line) appears more than once',
+      'PV1 (visit line) appears more than once',
+    ]);
+  });
+
+  test('AT-36 one message has two patient lines or two visit lines', async () => {
+    const lines = a01.split('\n');
+    const patientLine = lines.find((line) => line.startsWith('PID'));
+    const visitLine = lines.find((line) => line.startsWith('PV1'));
+    await expectRejected(`${a01}\n${patientLine}`, ['PID (patient line) appears more than once']);
+    await expectRejected(`${a01}\n${visitLine}`, ['PV1 (visit line) appears more than once']);
+  });
 });
