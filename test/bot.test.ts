@@ -14,7 +14,8 @@ const insuranceLine = a01.split('\n').find((line) => line.startsWith('IN1')) ?? 
 
 beforeEach(() => {
   // Keeps the bot's log out of the test output, and forgets the lines from the test before
-  vi.spyOn(console, 'log').mockReset();
+  vi.spyOn(console, 'log').mockReset().mockReturnValue();
+  vi.spyOn(console, 'error').mockReset().mockReturnValue(); // the bot should never use this one
 });
 
 // Returns a copy of the message without one of its lines
@@ -57,9 +58,9 @@ function references(records: (Patient | Encounter | Coverage)[]): string[] {
   return records.map((record) => `${record.resourceType}/${record.id}`);
 }
 
-// The one line the bot should have logged
-function logLine(outcome: string, saved: string[], skipped: string[]): string {
-  return JSON.stringify({ outcome, messageId: 'FSH-DEMO-MSG-0001', saved, skipped });
+// The one line the bot should have logged. The message ID is the A01's, unless the test sends another message.
+function logLine(outcome: string, saved: string[], skipped: string[], messageId = 'FSH-DEMO-MSG-0001'): string {
+  return JSON.stringify({ outcome, messageId, saved, skipped });
 }
 
 describe('accepted messages', () => {
@@ -272,39 +273,69 @@ describe('accepted messages', () => {
   });
 });
 
-describe('server failures', () => {
-  // The error repeats the patient's name on purpose. Medplum's errors can do that.
-  const serverError = new Error('Could not save Alex Sampleton');
+describe('logs and server failures', () => {
+  let medplum: MockClient;
 
-  // The reply is AR with our own text, and there is only one log line, so the error is in neither
-  function expectFailed(reply: Hl7Message, saved: string[]): void {
-    expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AR');
-    expect(reply.getAllSegments('ERR').map((err) => err.getComponent(8, 1))).toEqual([
-      'The whole message could not be saved. Send it again',
-    ]);
-    expect(reply.toString()).not.toContain('Sampleton');
-    expect(console.log).toHaveBeenCalledTimes(1);
-    expect(console.log).toHaveBeenLastCalledWith(logLine('failed', saved, []));
-  }
-
-  test('the patient fails, so the visit is not saved', async () => {
-    const medplum = new MockClient({ seedDefaultData: false });
-    vi.spyOn(medplum, 'upsertResource').mockRejectedValueOnce(serverError);
-
-    expectFailed(await send(medplum, a01), []);
-
-    expect(await medplum.searchResources('Encounter')).toHaveLength(0);
+  beforeEach(() => {
+    medplum = new MockClient({ seedDefaultData: false }); // starts empty
   });
 
-  test('the visit fails, so the log lists only the patient', async () => {
-    const medplum = new MockClient({ seedDefaultData: false });
+  test('AT-31 a good and a bad message log one line each, with only IDs', async () => {
+    const badBirthDate = setField(a08, 'PID', 7, '19850230'); // February 30
+
+    await send(medplum, a01);
+    await send(medplum, badBirthDate);
+
+    const saved = references(await expectOneOfEach(medplum));
+    // Every call to the log, in full, so nothing else can be in it
+    expect(vi.mocked(console.log).mock.calls).toEqual([
+      [logLine('processed', saved, [])],
+      [logLine('rejected', [], [], 'FSH-DEMO-MSG-0002')],
+    ]);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  // The second list is what was saved before the failure
+  test.each([
+    ['Patient', []],
+    ['Encounter', ['Patient']],
+    ['Coverage', ['Patient', 'Encounter']],
+  ])('AT-32 the server fails on the %s, then the same message is sent again', async (failingType, savedBefore) => {
     const upsert = medplum.upsertResource.bind(medplum);
-    vi.spyOn(medplum, 'upsertResource').mockImplementationOnce(upsert).mockRejectedValueOnce(serverError);
+    const failingServer = vi.spyOn(medplum, 'upsertResource').mockImplementation(async (record, search) => {
+      if (record.resourceType === failingType) {
+        // Repeats the patient's name on purpose. Medplum's errors can do that.
+        throw new Error('Could not save Alex Sampleton');
+      }
+      return upsert(record, search);
+    });
 
-    const reply = await send(medplum, a01);
+    const failedReply = await send(medplum, a01);
 
-    const [patient] = await medplum.searchResources('Patient');
-    expectFailed(reply, [`Patient/${patient.id}`]);
+    // AR with our own text, and one log line with only IDs, so the server's error is in neither
+    expect(failedReply.getSegment('MSA')?.getComponent(1, 1)).toBe('AR');
+    expect(failedReply.getAllSegments('ERR').map((err) => err.getComponent(8, 1))).toEqual([
+      'The whole message could not be saved. Send it again',
+    ]);
+    expect(failedReply.toString()).not.toContain('Sampleton');
+    const saved = [
+      ...(await medplum.searchResources('Patient')),
+      ...(await medplum.searchResources('Encounter')),
+      ...(await medplum.searchResources('Coverage')),
+    ];
+    expect(saved.map((record) => record.resourceType)).toEqual(savedBefore);
+    expect(vi.mocked(console.log).mock.calls).toEqual([[logLine('failed', references(saved), [])]]);
+    expect(console.error).not.toHaveBeenCalled();
+
+    failingServer.mockRestore(); // the server works again
+    const secondReply = await send(medplum, a01);
+
+    expect(secondReply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
+    const records = await expectOneOfEach(medplum);
+    expect(references(records)).toEqual(expect.arrayContaining(references(saved))); // the same records, not new ones
+    const [patient, visit, coverage] = records;
+    expect(visit.subject).toEqual({ reference: `Patient/${patient.id}` });
+    expect(coverage.beneficiary).toEqual({ reference: `Patient/${patient.id}` });
   });
 });
 
