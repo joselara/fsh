@@ -25,7 +25,7 @@ async function expectRejected(message: string, problems: string[]): Promise<void
   const medplum = new MockClient({ seedDefaultData: false }); // starts empty
   const requests = vi.spyOn(medplum.client, 'mockFetch'); // every request to the fake server goes through this
 
-  const reply = Hl7Message.parse(await handler(medplum, { input: message } as BotEvent<string>));
+  const reply = await send(medplum, message);
 
   expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AE');
   expect(reply.getAllSegments('ERR').map((err) => err.getComponent(8, 1))).toEqual(problems);
@@ -34,54 +34,108 @@ async function expectRejected(message: string, problems: string[]): Promise<void
   expect(requests).not.toHaveBeenCalled();
 }
 
-// The visit and the insurance are not built yet, so these check only the patient
+// Sends a message to the bot and returns its reply
+async function send(medplum: MockClient, message: string): Promise<Hl7Message> {
+  return Hl7Message.parse(await handler(medplum, { input: message } as BotEvent<string>));
+}
+
+// The one line the bot should have logged
+function logLine(outcome: string, saved: string[], skipped: string[]): string {
+  return JSON.stringify({ outcome, messageId: 'FSH-DEMO-MSG-0001', saved, skipped });
+}
+
+// The insurance is not built yet, so these check only the patient and the visit
 describe('accepted messages', () => {
-  test('a good message saves the patient, logs its ID, and replies AA', async () => {
-    const medplum = new MockClient({ seedDefaultData: false }); // starts empty
+  let medplum: MockClient;
 
-    const reply = Hl7Message.parse(await handler(medplum, { input: a01 } as BotEvent<string>));
+  beforeEach(() => {
+    medplum = new MockClient({ seedDefaultData: false }); // starts empty
+  });
 
-    const patients = await medplum.searchResources('Patient');
+  test('AT-2 a message with no insurance saves the patient and the visit', async () => {
+    const reply = await send(medplum, removeLine(a01, 'IN1'));
+
+    const [patients, visits] = [await medplum.searchResources('Patient'), await medplum.searchResources('Encounter')];
     expect(patients).toHaveLength(1);
-    expect(patients[0].name?.[0].family).toBe('Sampleton');
+    expect(visits).toHaveLength(1);
+    expect(await medplum.searchResources('Coverage')).toHaveLength(0);
+    expect(visits[0].subject).toEqual({ reference: `Patient/${patients[0].id}` });
     expect(reply.getSegment('MSA')?.toString()).toBe('MSA|AA|FSH-DEMO-MSG-0001|OK');
     expect(reply.getAllSegments('ERR')).toEqual([]);
+    const saved = [`Patient/${patients[0].id}`, `Encounter/${visits[0].id}`];
+    expect(console.log).toHaveBeenLastCalledWith(logLine('processed', saved, []));
+  });
+
+  test('AT-7 a late message about another visit saves the visit and skips the patient', async () => {
+    await send(medplum, a08);
+
+    const reply = await send(medplum, setField(a01, 'PV1', 19, 'FSH-DEMO-VISIT-0002^^^FSHDEMO^VN'));
+
+    expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
+    const [patient] = await medplum.searchResources('Patient');
+    expect(patient.address?.[0].line).toEqual(['200 Example Blvd']); // still the A08 address
+    const visits = await medplum.searchResources('Encounter');
+    expect(visits).toHaveLength(2);
+    const newVisit = visits.find((visit) => visit.identifier?.[0].value === 'FSH-DEMO-VISIT-0002');
+    expect(newVisit?.subject).toEqual({ reference: `Patient/${patient.id}` });
     expect(console.log).toHaveBeenLastCalledWith(
-      `{"outcome":"processed","messageId":"FSH-DEMO-MSG-0001","saved":["Patient/${patients[0].id}"],"skipped":[]}`
+      logLine('processed', [`Encounter/${newVisit?.id}`], [`Patient/${patient.id}`])
     );
   });
 
-  test('a late message is accepted, and the log says the patient was skipped', async () => {
-    const medplum = new MockClient({ seedDefaultData: false });
-    await handler(medplum, { input: a08 } as BotEvent<string>);
+  test('AT-16 blank optional fields are left out of the saved records', async () => {
+    let message = a01;
+    for (const field of [5, 7, 8, 11, 13]) {
+      message = setField(message, 'PID', field, ''); // name, birth date, gender, address, phone
+    }
+    for (const field of [3, 7, 44]) {
+      message = setField(message, 'PV1', field, ''); // location, clinician, admit time
+    }
 
-    const reply = Hl7Message.parse(await handler(medplum, { input: a01 } as BotEvent<string>));
+    const reply = await send(medplum, message);
 
-    const patients = await medplum.searchResources('Patient');
-    expect(patients[0].address?.[0].line).toEqual(['200 Example Blvd']); // still the A08 address
     expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AA');
-    expect(console.log).toHaveBeenLastCalledWith(
-      `{"outcome":"processed","messageId":"FSH-DEMO-MSG-0001","saved":[],"skipped":["Patient/${patients[0].id}"]}`
-    );
+    const [patient] = await medplum.searchResources('Patient');
+    const [visit] = await medplum.searchResources('Encounter');
+    const always = ['extension', 'id', 'identifier', 'meta', 'resourceType'];
+    expect(Object.keys(patient).sort()).toEqual(always);
+    expect(Object.keys(visit).sort()).toEqual(['class', ...always, 'status', 'subject']);
   });
 });
 
 describe('server failures', () => {
-  test('the reply is AR, and the error text is not in the reply or the log', async () => {
-    const medplum = new MockClient({ seedDefaultData: false });
-    vi.spyOn(medplum, 'upsertResource').mockRejectedValue(new Error('Could not save Alex Sampleton'));
+  // The error repeats the patient's name on purpose. Medplum's errors can do that.
+  const serverError = new Error('Could not save Alex Sampleton');
 
-    const reply = Hl7Message.parse(await handler(medplum, { input: a01 } as BotEvent<string>));
-
+  // The reply is AR with our own text, and there is only one log line, so the error is in neither
+  function expectFailed(reply: Hl7Message, saved: string[]): void {
     expect(reply.getSegment('MSA')?.getComponent(1, 1)).toBe('AR');
     expect(reply.getAllSegments('ERR').map((err) => err.getComponent(8, 1))).toEqual([
-      'The message could not be saved. Send it again',
+      'The whole message could not be saved. Send it again',
     ]);
     expect(reply.toString()).not.toContain('Sampleton');
-    expect(console.log).toHaveBeenCalledTimes(1); // no second line with the error in it
-    expect(console.log).toHaveBeenLastCalledWith(
-      '{"outcome":"failed","messageId":"FSH-DEMO-MSG-0001","saved":[],"skipped":[]}'
-    );
+    expect(console.log).toHaveBeenCalledTimes(1);
+    expect(console.log).toHaveBeenLastCalledWith(logLine('failed', saved, []));
+  }
+
+  test('the patient fails, so the visit is not saved', async () => {
+    const medplum = new MockClient({ seedDefaultData: false });
+    vi.spyOn(medplum, 'upsertResource').mockRejectedValueOnce(serverError);
+
+    expectFailed(await send(medplum, a01), []);
+
+    expect(await medplum.searchResources('Encounter')).toHaveLength(0);
+  });
+
+  test('the visit fails, so the log lists only the patient', async () => {
+    const medplum = new MockClient({ seedDefaultData: false });
+    const upsert = medplum.upsertResource.bind(medplum);
+    vi.spyOn(medplum, 'upsertResource').mockImplementationOnce(upsert).mockRejectedValueOnce(serverError);
+
+    const reply = await send(medplum, a01);
+
+    const [patient] = await medplum.searchResources('Patient');
+    expectFailed(reply, [`Patient/${patient.id}`]);
   });
 });
 

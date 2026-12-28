@@ -1,6 +1,6 @@
 import { escapeSearchValue } from '@medplum/core';
 import type { Hl7Message, MedplumClient } from '@medplum/core';
-import type { Encounter, Patient } from '@medplum/fhirtypes';
+import type { Encounter, Patient, Period } from '@medplum/fhirtypes';
 import { readField, toFhirTime } from './helpers';
 
 // FHIR has no field for the message time, so we store it in an extension, FHIR's way to add one.
@@ -35,6 +35,9 @@ export async function save(
   // An update replaces the whole record. So we start from the saved one and put the clinic's fields on top.
   // A blank field is undefined, and in HL7 blank means "no change", so we take it out first.
   const sentFields = Object.fromEntries(Object.entries(record).filter(([, field]) => field !== undefined));
+  if (record.resourceType === 'Encounter' && saved?.resourceType === 'Encounter') {
+    sentFields.period = mergePeriod(saved.period, record.period);
+  }
   const otherExtensions = saved?.extension?.filter((extension) => extension.url !== MESSAGE_TIME_URL) ?? [];
   const merged = {
     ...saved,
@@ -47,6 +50,14 @@ export async function save(
   // A conditional update: the server looks for the identifier again, then updates or creates in the same request
   const result = await medplum.upsertResource(merged, search);
   return { reference: `${result.resourceType}/${result.id}`, skipped: false };
+}
+
+// A visit's admit and discharge times share one field, so a blank admit time needs its own check to keep the saved one.
+// The end is always the one just sent. A blank discharge time makes the visit in-progress, so an old end would be wrong.
+function mergePeriod(saved: Period | undefined, sent: Period | undefined): Period | undefined {
+  const start = sent?.start ?? saved?.start;
+  const end = sent?.end;
+  return start || end ? { start, end } : undefined;
 }
 
 // Says which message a record came from: https://example.org/hl7v2/DEMOEHR/DEMOCLINIC/FSH-DEMO-MSG-0001

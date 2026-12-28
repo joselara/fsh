@@ -1,14 +1,15 @@
 import { Hl7Message } from '@medplum/core';
-import type { Patient } from '@medplum/fhirtypes';
+import type { Encounter, Patient } from '@medplum/fhirtypes';
 import { MockClient } from '@medplum/mock';
 import { beforeEach, expect, test } from 'vitest';
+import { mapEncounter } from '../src/mappers/encounter';
 import { mapPatient } from '../src/mappers/patient';
 import { demoClinic } from '../src/partners/demo-clinic';
 import { save } from '../src/save';
 import type { SaveResult } from '../src/save';
 import { a01, a08, setField } from './messages';
 
-// Saves patients on Medplum's fake server. The IDs, such as AT-8, are in section 7 of spec.md.
+// Saves patients and visits on Medplum's fake server. The IDs, such as AT-8, are in section 7 of spec.md.
 // Any value that is not in the two samples is invented.
 
 const patientIdSystem = 'https://example.org/fshdemo/patient-id';
@@ -24,6 +25,13 @@ beforeEach(() => {
 function savePatient(text: string): Promise<SaveResult> {
   const message = Hl7Message.parse(text);
   return save(medplum, message, mapPatient(message, demoClinic));
+}
+
+// Maps the visit in a message, saves it, and returns every visit on the server
+async function saveVisit(text: string): Promise<Encounter[]> {
+  const message = Hl7Message.parse(text);
+  await save(medplum, message, mapEncounter(message, demoClinic));
+  return medplum.searchResources('Encounter');
 }
 
 // Returns every patient on the server
@@ -134,4 +142,44 @@ test('a slash or a space in the message ID does not break the source URL', async
 
   const [patient] = await savedPatients();
   expect(patient.meta?.source).toBe('https://example.org/hl7v2/DEMOEHR/DEMOCLINIC/MSG%2F1%20A');
+});
+
+test('AT-35 a discharge with a blank admit time keeps the saved admit time', async () => {
+  await saveVisit(a01);
+  const noAdmitTime = setField(a08, 'PV1', 44, '');
+
+  const visits = await saveVisit(setField(noAdmitTime, 'PV1', 45, '20261112150000'));
+
+  expect(visits).toHaveLength(1);
+  expect(visits[0].status).toBe('finished');
+  expect(visits[0].period).toEqual({ start: '2026-11-10T09:00:00.000Z', end: '2026-11-12T15:00:00.000Z' });
+});
+
+// A blank discharge time reopens a finished visit, which is a known limit. It must not keep an end time as well.
+test.each(['20261110090000', ''])('a reopened visit has no end time, with admit time "%s"', async (admitTime) => {
+  await saveVisit(setField(a01, 'PV1', 45, '20261110150000'));
+
+  const visits = await saveVisit(setField(a08, 'PV1', 44, admitTime));
+
+  expect(visits[0].status).toBe('in-progress');
+  expect(visits[0].period).toEqual({ start: '2026-11-10T09:00:00.000Z' });
+});
+
+test('a corrected admit time replaces the saved one', async () => {
+  await saveVisit(a01);
+
+  const visits = await saveVisit(setField(a08, 'PV1', 44, '20261110083000'));
+
+  expect(visits[0].period).toEqual({ start: '2026-11-10T08:30:00.000Z' });
+});
+
+test('a visit that never had an admit time can be updated and discharged', async () => {
+  await saveVisit(setField(a01, 'PV1', 44, ''));
+  const noAdmitTime = setField(a08, 'PV1', 44, '');
+
+  const [updated] = await saveVisit(noAdmitTime);
+  expect(updated.period).toBeUndefined();
+
+  const [discharged] = await saveVisit(setField(noAdmitTime, 'PV1', 45, '20261112150000'));
+  expect(discharged.period).toEqual({ end: '2026-11-12T15:00:00.000Z' });
 });
