@@ -1,6 +1,6 @@
 # Spec: HL7 v2 ADT messages to FHIR
 
-Status: steps 1 to 6 of the build order are done, so the bot is built and every acceptance test passes. The rest of the README and `DESIGN.md` are still to come. This file says what we will build and how we will know it works.
+Status: steps 1 to 7 of the build order are done, so the bot is built and every acceptance test passes. `DESIGN.md` is still to come. This file says what we will build and how we will know it works.
 
 ## 1. Goal
 
@@ -22,10 +22,13 @@ The mapping is the easy part. The bot also has to get these right:
 - Tests on `MockClient`, Medplum's fake server.
 - `README.md` and `DESIGN.md`.
 
+**Possible, after `DESIGN.md`**
+
+- Part 3 of the assignment, which is optional: a `Subscription`, an `AuditEvent`, or a `Provenance`.
+
 **Out of scope**
 
 - Every other message type. The bot rejects them.
-- Part 3 of the assignment (`Subscription`, `AuditEvent`, or `Provenance`).
 - Deploying to a real Medplum server.
 - Queues, retries, and alerts. `DESIGN.md` covers them as a proposal.
 - Creating `Practitioner`, `Organization`, or `Location` records. We save a name, and an ID where we have one.
@@ -255,26 +258,7 @@ For each one, the reply is `AE` with an error that names the field or says the t
 
 ## 8. Known limits
 
-We collect these here while we build. In step 7 the list moves to the README, with what we would do about each one, and this section becomes a link to it. That way there is only one list.
-
-- Two messages for a new patient at the same moment can create two patients. After that, every newer message for that patient gets `AR`, because the server can't tell which one to update, until someone merges them. A queue that handles each patient's messages in order would prevent it.
-- We read the saved record, then update it. A change made between those two steps, by staff or by another message, is overwritten. A version check on the update (`If-Match`) would catch it.
-- An A08 with a blank discharge time reopens a finished visit.
-- If the admit and discharge times come in different messages, a visit can end before it starts. We compare the two only when they are in the same message.
-- HL7 uses `""` to mean "remove this value". We keep the saved value.
-- A time with no time zone is read as UTC, even if the clinic is somewhere else. A time zone in the partner config would fix it.
-- The check that a discharge is not before the admit ignores time zones. If the two times are sent with different zones, it can be wrong.
-- If a patient has two insurers or two plans with the same policy number, the last one saved replaces the other, even when both are in one message. Making the insurer and plan IDs part of the identifier we match on would keep them apart. An exact repeat of a line is harmless.
-- Insurance that a clinic stops sending stays `active`. A message lists the insurance it has, and we don't treat a missing line as an ended policy.
-- A late message can add an old policy as `active`, if we never saved that policy. There is no saved record to compare its time with.
-- An update with a blank insurance company name (IN1-4) removes the saved name. The ID and the name are in one list, `payor`, and we replace a list as a whole (D6).
-- We don't save who holds the policy (IN1-16 and IN1-17) or the plan dates (IN1-12 and IN1-13). All four are blank in both samples.
-- Each clinic has one ID issuer and marks its patient ID with `MR`. A clinic that differs needs a new setting in the partner config.
-- We save only the first name, address, and phone in PID-5, PID-11, and PID-13, and the first clinician in PV1-7. A phone number written as one piece of text in part 1 of PID-13 is not saved, because we read parts 5 to 7.
-- HL7 can split a part into smaller ones with `&`, and can write a special character as a code, such as `\T\` for `&`. We save both as they are, so a street can read `100 Main St&Main St&100` (invented).
-- A date needs a year, month, and day. HL7 also allows only a year, or a year and month. We reject those.
-- When a save fails, our log says which message failed but not why, because Medplum's error text can repeat patient data.
-- `MockClient` does not behave like a real server in every way, and we have not run the bot on one.
+They are in one place, [Known limits in the README](README.md#known-limits), with what we could do about each one.
 
 ## 9. Build order
 
@@ -288,7 +272,7 @@ Each step ends with `npm test` and `npm run typecheck` passing.
 | 4 | `src/mappers/encounter.ts`, connected in `src/bot.ts` | AT-2, AT-7, AT-12, AT-14, AT-16, AT-19, AT-35 |
 | 5 | `src/mappers/coverage.ts`, connected in `src/bot.ts` | AT-1, AT-3, AT-4, AT-5, AT-6, AT-9, AT-11, AT-17 |
 | 6 | Server failures and the log tests | AT-31, AT-32 |
-| 7 | Finish `README.md`, which starts with only the run steps, and move the known limits from section 8 into it | Someone can run the project by following it, and it has everything section 10 lists |
+| 7 | Finish `README.md`, which starts with only the run steps | Someone can run the project by following it, and it has everything section 10 lists |
 | 8 | `DESIGN.md` | It covers every point below in two pages or less |
 
 **`DESIGN.md` covers:** architecture, mapping strategy for more partners, security, delivery plan with the top 3 risks, one decision record (D2), and the disagreement about storing raw messages.
