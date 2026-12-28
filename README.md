@@ -52,7 +52,6 @@ We confirmed these after the build, by sending more messages through the bot. No
 | 2 | Two messages sent as one are accepted, and the second patient's insurance can be saved under the first patient | We read the first patient line but every insurance line, and never check that there is only one patient |
 | 3 | An update with a blank discharge time reopens a finished visit | We treat a blank discharge time as "not discharged", but in HL7 blank means "no change" |
 | 4 | A discharge with a blank location leaves the saved room `active` | The room's status is only set when the message has a location |
-| 5 | A time zone that can't exist, such as `+9999`, is accepted, so a message time can be days off and the next real update is skipped | We check that the time zone has four digits, not that it is real |
 | 6 | A message time far in the future makes the bot skip every later update for those records | We trust the clinic's clock, and never compare the message time with today |
 
 We would fix 1 and 2 first, because they can put one person's data in another person's record.

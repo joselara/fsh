@@ -182,7 +182,7 @@ The `example.org` addresses are labels. They do not open.
 | D6 | On an update, the clinic's fields go on top of the saved record. A blank field keeps the saved value | An update replaces the whole record in FHIR. HL7 says blank means "no change" | Lists such as `telecom` are replaced as a whole. The exceptions are `identifier` and `extension`. A visit's `period` keeps the saved admit time when the new one is blank |
 | D7 | Reject a PV1-2 code we don't know | FHIR requires a class, and we would be guessing | The clinic has to wait until we add the code to its config |
 | D8 | MSH-7 must have at least hours and minutes | A date alone would count as midnight, so a new message could look late and be skipped | A clinic that sends only a date is rejected |
-| D9 | A time with no time zone is read as UTC for now. A time that has its own offset keeps it | The samples don't say where the clinic is | Times are wrong for a clinic in another zone that sends local time. The time zone setting in section 4 would fix it |
+| D9 | A time with no time zone is read as UTC for now. A time that has its own offset keeps it, if its hours are 00 to 14 and its minutes are 00 to 59. Any other offset is rejected | The samples don't say where the clinic is. A wrong offset could move a message time by days, and the next real update would be skipped as late. HL7 gives no number for the limit, so 14 is ours | Times are wrong for a clinic in another zone that sends local time. The time zone setting in section 4 would fix it |
 | D10 | One validator class checks the whole message before any mapping | All the rules are in one place, and the clinic sees every problem at once | The validator and the mappers read some of the same fields. They share the readers in `src/helpers.ts` so they agree |
 | D11 | One config file per partner, in TypeScript | A new clinic is a new file, and it does not compile if a required setting is missing | Changing a setting needs a code change and a deploy. The config has only the settings we need today, so a partner that differs in a new way needs a new setting |
 | D12 | Gender codes are optional in a partner's config. Without them, we use HL7's codes. Patient class codes stay required | Most clinics should not have to repeat a standard list. An unknown class rejects the message, so we agree on that list with each clinic | A clinic that uses a standard code in its own way is mapped wrong until someone notices, so we ask during setup |
@@ -240,10 +240,10 @@ A test file can also have smaller tests with no ID.
 | AT-22 | PID-3 is blank, `""`, or spaces |
 | AT-23 | PID-3 has no `MR` number from an issuer we know |
 | AT-24 | The sender is unknown |
-| AT-25 | MSH-10 is missing, or MSH-7 is missing, not a real date, or has no hours and minutes |
+| AT-25 | MSH-10 is missing, or MSH-7 is missing, not a real date, has no hours and minutes, or has a time zone that cannot exist, such as `+9999` |
 | AT-26 | The PID or PV1 line is missing |
 | AT-27 | PV1-2 is missing or an unknown code, or PV1-19 is missing or from an unknown issuer |
-| AT-28 | PID-7, PV1-44, or PV1-45 is not a real date, or PV1-45 is before PV1-44 |
+| AT-28 | PID-7, PV1-44, or PV1-45 is not a real date, PV1-44 or PV1-45 has a time zone that cannot exist, or PV1-45 is before PV1-44 |
 | AT-29 | IN1-3 or IN1-36 is missing on the second insurance line. The error says line 2 |
 | AT-30 | PID-3 is blank and PV1-2 is an unknown code. The reply lists both problems |
 
