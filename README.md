@@ -42,7 +42,24 @@ What each clinic does differently is in its own file in `src/partners/`.
 - **The plan ID (IN1-2) goes in `Coverage.class`.** Many patients share a plan, so it can't identify one patient's insurance.
 - **Message IDs hold no patient data,** because we log them.
 
+## Known bugs
+
+We confirmed these after the build, by sending more messages through the bot. None is fixed in this version. In each one, the bot saves something wrong or skips an update, and still replies `AA` (accepted).
+
+| # | What is wrong | Why |
+|---|---|---|
+| 1 | A visit can move from one patient to another | We match a visit on its number only, and never check that the saved visit belongs to the same patient |
+| 2 | Two messages sent as one are accepted, and the second patient's insurance can be saved under the first patient | We read the first patient line but every insurance line, and never check that there is only one patient |
+| 3 | An update with a blank discharge time reopens a finished visit | We treat a blank discharge time as "not discharged", but in HL7 blank means "no change" |
+| 4 | A discharge with a blank location leaves the saved room `active` | The room's status is only set when the message has a location |
+| 5 | A time zone that can't exist, such as `+9999`, is accepted, so a message time can be days off and the next real update is skipped | We check that the time zone has four digits, not that it is real |
+| 6 | A message time far in the future makes the bot skip every later update for those records | We trust the clinic's clock, and never compare the message time with today |
+
+We would fix 1 and 2 first, because they can put one person's data in another person's record.
+
 ## Known limits
+
+These are things we chose or left out, with what we could do about each one.
 
 **Messages at the same moment**
 
@@ -52,7 +69,6 @@ What each clinic does differently is in its own file in `src/partners/`.
 **Updates and visits**
 
 - An A08 with no visit number is rejected, although HL7 allows it. We could save the patient and skip the visit.
-- An A08 with a blank discharge time reopens a finished visit. We could keep it finished unless the clinic sends a cancelled discharge.
 - If the admit and discharge times come in different messages, a visit can end before it starts. We could compare the new time with the saved one.
 - HL7 uses `""` to mean "remove this value". We keep the saved value. The mappers would have to tell `""` from a blank field.
 - A list, such as phones, is replaced as a whole, so an email that staff added is lost when the clinic sends a phone. We could merge the lists. We already keep other IDs and extensions.

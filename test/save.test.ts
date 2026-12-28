@@ -165,7 +165,7 @@ test('AT-35 a discharge with a blank admit time keeps the saved admit time', asy
   expect(visits[0].period).toEqual({ start: '2026-11-10T09:00:00.000Z', end: '2026-11-12T15:00:00.000Z' });
 });
 
-// A blank discharge time reopens a finished visit, which is a known limit. It must not keep an end time as well.
+// A blank discharge time reopens a finished visit, which is bug 3 in the README. It must not keep an end time as well.
 test.each(['20261110090000', ''])('a reopened visit has no end time, with admit time "%s"', async (admitTime) => {
   await saveVisit(setField(a01, 'PV1', 45, '20261110150000'));
 

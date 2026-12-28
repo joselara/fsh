@@ -258,7 +258,7 @@ For each one, the reply is `AE` with an error that names the field or says the t
 
 ## 8. Known limits
 
-They are in one place, [Known limits in the README](README.md#known-limits), with what we could do about each one.
+They are in one place, [Known limits in the README](README.md#known-limits), with what we could do about each one. The [known bugs](README.md#known-bugs) are there too.
 
 ## 9. Build order
 
