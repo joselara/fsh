@@ -68,7 +68,7 @@ An error names the field, such as `PID-3 (patient ID) is missing`. It never repe
 | File | What it does |
 |---|---|
 | `src/bot.ts` | The function Medplum calls. Runs the steps, logs, and replies |
-| `src/hl7.ts` | Reads one field, date, or time, and picks the patient ID. The validator and the mappers both use it, so they can't disagree |
+| `src/helpers.ts` | Reads one field, date, or time, and picks the patient ID. The validator and the mappers both use it, so they can't disagree |
 | `src/validator.ts` | The `MessageValidator` class. All validation is here |
 | `src/partners/types.ts` | The `PartnerConfig` interface: what we agree with each clinic |
 | `src/partners/demo-clinic.ts` | The demo clinic's values |
@@ -177,7 +177,7 @@ The `example.org` addresses are labels. They do not open.
 | D7 | Reject a PV1-2 code we don't know | FHIR requires a class, and we would be guessing | The clinic has to wait until we add the code to its config |
 | D8 | MSH-7 must have at least hours and minutes | A date alone would count as midnight, so a new message could look late and be skipped | A clinic that sends only a date is rejected |
 | D9 | A time with no time zone is read as UTC for now. A time that has its own offset keeps it | The samples don't say where the clinic is | Times are wrong for a clinic in another zone that sends local time. The time zone setting in section 4 would fix it |
-| D10 | One validator class checks the whole message before any mapping | All the rules are in one place, and the clinic sees every problem at once | The validator and the mappers read some of the same fields. They share the readers in `src/hl7.ts` so they agree |
+| D10 | One validator class checks the whole message before any mapping | All the rules are in one place, and the clinic sees every problem at once | The validator and the mappers read some of the same fields. They share the readers in `src/helpers.ts` so they agree |
 | D11 | One config file per partner, in TypeScript | A new clinic is a new file, and it does not compile if a required setting is missing | Changing a setting needs a code change and a deploy. The config has only the settings we need today, so a partner that differs in a new way needs a new setting |
 | D12 | Gender codes are optional in a partner's config. Without them, we use HL7's codes. Patient class codes stay required | Most clinics should not have to repeat a standard list. An unknown class rejects the message, so we agree on that list with each clinic | A clinic that uses a standard code in its own way is mapped wrong until someone notices, so we ask during setup |
 
@@ -249,6 +249,7 @@ These go in the README, with what we would do about them.
 - HL7 uses `""` to mean "remove this value". We keep the saved value.
 - A time with no time zone is read as UTC, even if the clinic is somewhere else. A time zone in the partner config would fix it.
 - Each clinic has one ID issuer and marks its patient ID with `MR`. A clinic that differs needs a new setting in the partner config.
+- A date needs a year, month, and day. HL7 also allows only a year, or a year and month. We reject those.
 - `MockClient` does not behave like a real server in every way, and we have not run the bot on one.
 
 ## 9. Build order
@@ -258,7 +259,7 @@ Each step ends with `npm test` and `npm run typecheck` passing.
 | Step | What we build | Done when |
 |---|---|---|
 | 1 | Project setup, `test/setup.ts`, the two samples | A test saves the same patient twice and finds one |
-| 2 | `src/hl7.ts`, `src/partners/`, `src/validator.ts`, and `src/bot.ts` with the reply and the log line | AT-20 to AT-30 |
+| 2 | `src/helpers.ts`, `src/partners/`, `src/validator.ts`, and `src/bot.ts` with the reply and the log line | AT-20 to AT-30 |
 | 3 | `src/save.ts` and `src/mappers/patient.ts` | AT-8, AT-10, AT-13, AT-15, AT-18, AT-33 |
 | 4 | `src/mappers/encounter.ts` | AT-2, AT-7, AT-12, AT-14, AT-16, AT-19 |
 | 5 | `src/mappers/coverage.ts` | AT-1, AT-3, AT-4, AT-5, AT-6, AT-9, AT-11, AT-17 |
